@@ -1,13 +1,8 @@
 version: 2
 
 updates:
-  # NuGet packages across every project in the solution.
-  #
-  # This previously watched /src/MealsEnPlace.Api only, so the tools and test
-  # projects received no updates at all. GHSA-2m69-gcr7-jv3q reached main that
-  # way: SQLitePCLRaw 2.1.11 sat unwatched in tests/MealsEnPlace.Unit, failed
-  # the .NET Dependency Scan, and had to be pinned by hand in #125.
-  - package-ecosystem: nuget
+  # NuGet packages. List every project: an unlisted one gets no updates.
+
     directories:
       - /src/MealsEnPlace.Api
       - /src/MealsEnPlace.Tools.Dedup
@@ -67,19 +62,8 @@ updates:
           - "minor"
           - "patch"
       # Angular core, Material/CDK, the CLI and build tooling, angular-eslint
-      # and TypeScript all move on one release train and peer-depend on each
-      # other's major. They have to upgrade together or not at all.
-      #
-      # This was previously two groups, `angular` and `angular-material`. The
-      # split let @angular/material and @angular/cdk go 21 -> 22 on their own
-      # in #75 while @angular/core stayed on 21. cdk@22 peers
-      # @angular/common@^22, so `npm ci` failed ERESOLVE on main and on every
-      # branch cut from it until #124 landed the missing half.
-      #
-      # angular-eslint peers @angular/cli and @angular/compiler-cli peers a
-      # one-minor TypeScript window, so both belong in this group as well —
-      # leaving either out makes the group PR unmergeable on a major bump.
-      angular:
+      # and TypeScript peer-depend on each other's major. They upgrade together.
+
         patterns:
           - "@angular-devkit/*"
           - "@angular-eslint/*"
@@ -97,11 +81,8 @@ updates:
           - "typescript-eslint"
         update-types:
           - "major"
-      # vitest and @vitest/coverage-v8 peer-depend on each other's major, so a
-      # bump to one alone leaves npm ci ERESOLVE-broken until the other half
-      # lands (#157, #158). Same failure shape as the angular/dotnet splits
-      # above — group them so they always arrive as one PR.
-      vitest:
+      # vitest and @vitest/coverage-v8 peer-depend on each other's major.
+
         patterns:
           - "@vitest/*"
           - "vitest"
@@ -109,10 +90,9 @@ updates:
           - "major"
     ignore:
       # @angular/compiler-cli@22 peers typescript ">=6.0 <6.1", so nothing from
-      # 6.1 up can resolve here, and one such bump would break the whole
-      # minor-and-patch PR. TypeScript 7 was proposed and closed twice already
-      # (#100, #128). Lift this the moment an Angular release widens the range.
-      - dependency-name: "typescript"
+      # 6.1 up can resolve, and one such bump would break the whole
+      # minor-and-patch PR. Lift this when an Angular release widens the range.
+: "typescript"
         versions: [">=6.1"]
 
   # GitHub Actions

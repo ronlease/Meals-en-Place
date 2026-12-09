@@ -4,7 +4,7 @@ A personal recipe and meal planning tool that tracks pantry, fridge, and freezer
 
 ## Tech Stack
 
-- **API:** ASP.NET Core 10, Entity Framework Core 10, PostgreSQL
+- **API:** ASP.NET Core 11, Entity Framework Core 11, PostgreSQL
 - **Frontend:** Angular 22, Angular Material, PWA (service worker, offline support)
 - **AI:** Claude API for unit resolution, meal plan optimization and substitution suggestions (the client is a stub today; dietary tagging is rule-based). See [docs/domain.md](docs/domain.md)
 - **Recipe catalog:** Bulk ingested offline from the Kaggle "Recipe Dataset (over 2M)" via `MealsEnPlace.Tools.Ingest` (see [CITATION.cff](CITATION.cff))
@@ -15,8 +15,8 @@ A personal recipe and meal planning tool that tracks pantry, fridge, and freezer
 
 ### Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- [Node.js 22+](https://nodejs.org/)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
+- [Node.js 26](https://nodejs.org/)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 
 ### Setup

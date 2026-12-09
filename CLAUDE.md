@@ -6,7 +6,7 @@ Domain rules (units, container resolution, matching, Claude): [docs/domain.md](d
 
 ## Stack
 
-- API: ASP.NET Core 10, EF Core 10, PostgreSQL 17 (`docker compose up -d`, port 5433)
+- API: ASP.NET Core 11, EF Core 11, PostgreSQL 17 (`docker compose up -d`, port 5433)
 - Web: Angular 22 standalone, Angular Material, Vitest
 - Tools: `MealsEnPlace.Tools.Ingest` (offline Kaggle recipe ingest; the CSV is gitignored and never committed)
 - External: Todoist API v1, Claude API (stubbed in `ClaudeService`; see domain.md). Open Food Facts has no client yet.

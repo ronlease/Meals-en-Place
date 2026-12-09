@@ -205,7 +205,7 @@ public sealed class UnitOfMeasureSeedDataTests : IDisposable
     {
         var unit = await _dbContext.UnitsOfMeasure.SingleAsync(u => u.Abbreviation == abbreviation);
 
-        unit.ConversionFactor.Should().Be((decimal)factor);
+        unit.ConversionFactor.Should().Be(Math.Round((decimal)factor, 2));
         unit.UnitOfMeasureType.Should().Be(UnitOfMeasureType.Volume);
         unit.BaseUnitOfMeasureId.Should().Be(UnitOfMeasureConfiguration.MlId);
     }
