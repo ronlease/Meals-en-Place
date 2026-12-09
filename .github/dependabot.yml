@@ -2,7 +2,7 @@ version: 2
 
 updates:
   # NuGet packages. List every project: an unlisted one gets no updates.
-
+  - package-ecosystem: nuget
     directories:
       - /src/MealsEnPlace.Api
       - /src/MealsEnPlace.Tools.Dedup
@@ -63,7 +63,7 @@ updates:
           - "patch"
       # Angular core, Material/CDK, the CLI and build tooling, angular-eslint
       # and TypeScript peer-depend on each other's major. They upgrade together.
-
+      angular:
         patterns:
           - "@angular-devkit/*"
           - "@angular-eslint/*"
@@ -82,7 +82,7 @@ updates:
         update-types:
           - "major"
       # vitest and @vitest/coverage-v8 peer-depend on each other's major.
-
+      vitest:
         patterns:
           - "@vitest/*"
           - "vitest"
@@ -92,7 +92,7 @@ updates:
       # @angular/compiler-cli@22 peers typescript ">=6.0 <6.1", so nothing from
       # 6.1 up can resolve, and one such bump would break the whole
       # minor-and-patch PR. Lift this when an Angular release widens the range.
-: "typescript"
+      - dependency-name: "typescript"
         versions: [">=6.1"]
 
   # GitHub Actions

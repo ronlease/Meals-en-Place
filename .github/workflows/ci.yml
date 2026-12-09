@@ -192,7 +192,7 @@ jobs:
   # -- Angular: unit tests with coverage gate ---------------------------------
   # The Vitest suite runs through the first-party @angular/build:unit-test
   # builder. coverageThresholds in angular.json enforce the 90% gate.
-
+  angular-test:
     name: Angular Test & Coverage
     runs-on: ubuntu-latest
 
@@ -236,7 +236,7 @@ jobs:
   # Fails the build if any frontend source introduces an XSS sink. The apps
   # render third-party data and rely on Angular's default HTML-escaping. If a
   # genuine use arises, add a narrow exception to the pattern with a comment.
-
+  angular-xss-guard:
     name: Angular XSS Sink Guard
     runs-on: ubuntu-latest
 
