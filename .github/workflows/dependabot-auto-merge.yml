@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   auto-merge:
-    name: Auto-merge single-dependency minor and patch updates
+    name: Auto-merge minor and patch updates
     runs-on: ubuntu-latest
     if: github.actor == 'dependabot[bot]'
 
@@ -23,26 +23,19 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # fetch-metadata collapses a grouped PR into one summary, and that
-      # summary is not reliable. On #75 it reported
+      # Do not trust update-type on a grouped PR. fetch-metadata collapses the
+      # group into one summary, and in Meals-en-Place #75 it reported a major
+      # bump as a patch, which auto-merged and broke `npm ci` on main.
       #
-      #   update-type:      version-update:semver-patch
-      #   previous-version: 21.2.12
-      #   new-version:      21.2.13
-      #
-      # for a PR that actually took @angular/material and @angular/cdk from
-      # 21.2.12 to 22.0.0. The major passed the minor/patch gate below,
-      # auto-merged, and left `npm ci` broken on main until #124.
-      #
-      # update-type, previous-version and new-version are only trustworthy on
-      # single-dependency PRs, so grouped PRs are never auto-merged. A grouped
-      # bump is precisely where cross-package coupling hides, which makes it
-      # the case that most deserves a human read.
-      - name: Enable auto-merge
+      # A grouped PR qualifies by name instead: dependabot.yml limits every
+      # *-minor-and-patch group to those update types. Other groups carry majors
+      # and wait for a human.
+      - name: Enable auto-merge for minor and patch updates
         if: |
-          steps.metadata.outputs.dependency-group == '' &&
-          (steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
-           steps.metadata.outputs.update-type == 'version-update:semver-patch')
+          endsWith(steps.metadata.outputs.dependency-group, '-minor-and-patch') ||
+          (steps.metadata.outputs.dependency-group == '' &&
+           (steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+            steps.metadata.outputs.update-type == 'version-update:semver-patch'))
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
@@ -50,9 +43,10 @@ jobs:
 
       - name: Explain why auto-merge was skipped
         if: |
-          steps.metadata.outputs.dependency-group != '' ||
-          (steps.metadata.outputs.update-type != 'version-update:semver-minor' &&
-           steps.metadata.outputs.update-type != 'version-update:semver-patch')
+          !endsWith(steps.metadata.outputs.dependency-group, '-minor-and-patch') &&
+          (steps.metadata.outputs.dependency-group != '' ||
+           (steps.metadata.outputs.update-type != 'version-update:semver-minor' &&
+            steps.metadata.outputs.update-type != 'version-update:semver-patch'))
         env:
           DEPENDENCY_GROUP: ${{ steps.metadata.outputs.dependency-group }}
           DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
@@ -62,9 +56,3 @@ jobs:
           echo "  dependency-group: '${DEPENDENCY_GROUP}'"
           echo "  update-type:      '${UPDATE_TYPE}'"
           echo "  dependencies:     ${DEPENDENCY_NAMES}"
-          if [ -n "${DEPENDENCY_GROUP}" ]; then
-            echo
-            echo "Grouped PRs are always reviewed by hand: Dependabot's summary"
-            echo "metadata does not describe them accurately. Check the diff for"
-            echo "a major bump before merging."
-          fi
