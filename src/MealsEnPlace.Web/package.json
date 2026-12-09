@@ -11,6 +11,9 @@
     "lint": "ng lint"
   },
   "private": true,
+  "engines": {
+    "node": "^26.0.0"
+  },
   "packageManager": "npm@10.9.2",
   "dependencies": {
     "@angular/animations": "^22.3.0",

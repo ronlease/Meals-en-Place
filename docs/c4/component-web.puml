@@ -6,7 +6,7 @@ LAYOUT_WITH_LEGEND()
 title Component Diagram for Angular Web App
 
 Person_Ext(user, "User", "Single local user")
-Container_Ext(api, "API", "ASP.NET Core 10, EF Core 10", "REST API under /api/v1/")
+Container_Ext(api, "API", "ASP.NET Core 11, EF Core 11", "REST API under /api/v1/")
 
 Container_Boundary(web, "Angular Web App — Angular 22, Angular Material") {
 

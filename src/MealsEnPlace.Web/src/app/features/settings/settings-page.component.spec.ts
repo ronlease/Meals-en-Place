@@ -628,4 +628,76 @@ describe('SettingsPageComponent', () => {
       expect(fixture.nativeElement.querySelectorAll('.status-pill.configured').length).toBe(1);
     });
   });
+
+  // ── Template wiring ─────────────────────────────────────────────────────────
+
+  describe('template wiring', () => {
+    function button(label: string, index = 0): HTMLButtonElement {
+      return (
+        Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[]
+      ).filter((b) => b.textContent?.trim() === label)[index];
+    }
+
+    function typeInto(placeholder: string, value: string): void {
+      const input = fixture.nativeElement.querySelector(
+        'input[placeholder="' + placeholder + '"]',
+      ) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
+
+    it('saves and tests the typed Claude key from its own buttons', () => {
+      createComponent();
+      settingsServiceMock.testToken.mockReturnValue(of({ success: true }));
+      settingsServiceMock.saveToken.mockReturnValue(of({ configured: true }));
+      typeInto('sk-ant-...', 'sk-ant-typed');
+
+      button('Test connection', 0).click();
+      button('Save', 0).click();
+
+      expect(settingsServiceMock.testToken).toHaveBeenCalledWith('sk-ant-typed');
+      expect(settingsServiceMock.saveToken).toHaveBeenCalledWith('sk-ant-typed');
+      expect(settingsServiceMock.saveTodoistToken).not.toHaveBeenCalled();
+    });
+
+    it('saves and tests the typed Todoist token from its own buttons', () => {
+      createComponent();
+      settingsServiceMock.testTodoistToken.mockReturnValue(of({ success: true }));
+      settingsServiceMock.saveTodoistToken.mockReturnValue(of({ configured: true }));
+      typeInto('your-todoist-api-token', 'todoist-typed');
+
+      button('Test connection', 1).click();
+      button('Save', 1).click();
+
+      expect(settingsServiceMock.testTodoistToken).toHaveBeenCalledWith('todoist-typed');
+      expect(settingsServiceMock.saveTodoistToken).toHaveBeenCalledWith('todoist-typed');
+      expect(settingsServiceMock.saveToken).not.toHaveBeenCalled();
+    });
+
+    it('saves the model chosen in the selector', () => {
+      createComponent();
+      settingsServiceMock.saveModel.mockReturnValue(of({ configured: false, model: 'Opus5' }));
+
+      fixture.debugElement
+        .query(By.directive(MatSelect))
+        .triggerEventHandler('selectionChange', { value: 'Opus5' });
+
+      expect(settingsServiceMock.saveModel).toHaveBeenCalledWith('Opus5');
+    });
+
+    it('asks for confirmation from each remove button', () => {
+      aiConfigured.set(true);
+      todoistConfigured.set(true);
+      createComponent();
+
+      button('Remove key').click();
+      button('Remove token').click();
+
+      expect(dialogMock.open.mock.calls.map(([, config]) => config.data.title)).toEqual([
+        'Remove Claude API key?',
+        'Remove Todoist API token?',
+      ]);
+    });
+  });
 });

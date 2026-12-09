@@ -4,8 +4,7 @@
 #
 # The .puml files are the source of truth; the .png files are generated
 # artifacts committed alongside them so the root README can embed them.
-# Run this whenever a .puml changes and commit the regenerated PNGs — it is
-# step 3 of the pre-PR checklist.
+# Run this whenever a .puml changes and commit the regenerated PNGs.
 #
 #   ./scripts/render-c4.sh          render, overwriting the committed PNGs
 #   ./scripts/render-c4.sh --check  render to a temp dir and diff; no writes

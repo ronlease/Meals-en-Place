@@ -10,7 +10,7 @@ ContainerDb(db, "Database", "PostgreSQL", "Inventory, recipes, meal plans, shopp
 System_Ext(claude, "Claude API", "Unit of measure normalization, dietary classification, meal plan optimization, substitution suggestions")
 System_Ext(todoist, "Todoist API", "Shopping list + meal plan task push target")
 
-Container_Boundary(api, "API (ASP.NET Core 10, EF Core 10)") {
+Container_Boundary(api, "API (ASP.NET Core 11, EF Core 11)") {
 
     ' === Feature Components ===
 

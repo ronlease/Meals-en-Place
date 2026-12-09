@@ -690,4 +690,75 @@ describe('MealPlanBoardComponent', () => {
       ),
     );
   }
+
+  // ── Template wiring ─────────────────────────────────────────────────────────
+
+  describe('template wiring', () => {
+    function click(element: Element | undefined): void {
+      (element as HTMLElement).click();
+      fixture.detectChanges();
+    }
+
+    it('requests a reorder preview from the header button', () => {
+      mealPlanServiceMock.previewReorderByExpiry.mockReturnValue(
+        throwError(() => new Error('boom')),
+      );
+      createComponent();
+
+      click(buttonWithText('Reorder by expiry'));
+
+      expect(mealPlanServiceMock.previewReorderByExpiry).toHaveBeenCalledWith('plan-1');
+    });
+
+    it('opens the Todoist picker from the header button', () => {
+      createComponent();
+
+      click(buttonWithText('Push to Todoist'));
+
+      expect(dialogMock.open).toHaveBeenCalledWith(expect.anything(), {
+        data: { resourceType: 'mealPlan' },
+      });
+    });
+
+    it('opens the generate dialog from the header button', () => {
+      createComponent();
+
+      click(buttonWithText('Generate Plan'));
+
+      expect(dialogMock.open).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the swap dialog when a slot card is clicked', () => {
+      createComponent();
+
+      click(fixture.nativeElement.querySelector('.slot-card'));
+
+      expect(dialogMock.open).toHaveBeenCalledWith(expect.anything(), {
+        data: expect.objectContaining({ currentRecipeId: 'recipe-1' }),
+      });
+    });
+
+    it('marks a meal eaten without also opening the swap dialog', () => {
+      mealPlanServiceMock.consumeSlot.mockReturnValue(throwError(() => new Error('boom')));
+      createComponent();
+
+      click(buttonWithText('Mark eaten'));
+
+      expect(mealPlanServiceMock.consumeSlot).toHaveBeenCalledWith('slot-1');
+      expect(dialogMock.open).not.toHaveBeenCalled();
+    });
+
+    it('unmarks a meal without also opening the swap dialog', () => {
+      mealPlanServiceMock.getActivePlan.mockReturnValue(
+        of(makePlan([makeSlot({ consumedAt: '2026-09-01T18:00:00Z' })])),
+      );
+      mealPlanServiceMock.unconsumeSlot.mockReturnValue(of(undefined));
+      createComponent();
+
+      click(buttonWithText('Unmark'));
+
+      expect(mealPlanServiceMock.unconsumeSlot).toHaveBeenCalledWith('slot-1');
+      expect(dialogMock.open).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -369,4 +369,67 @@ describe('RecipeBrowserComponent', () => {
 
     expect(recipeServiceSpy.getRecipes).toHaveBeenLastCalledWith(4, 25, undefined, undefined);
   });
+
+  // ── Search and dietary filters ──────────────────────────────────────────
+
+  describe('search and filters', () => {
+    function searchInput(): HTMLInputElement {
+      return fixture.nativeElement.querySelector('.search-field input');
+    }
+
+    function typeSearch(value: string): void {
+      searchInput().value = value;
+      searchInput().dispatchEvent(new Event('input'));
+    }
+
+    function selectTags(label: string, value: string[] | undefined): void {
+      fixture.debugElement
+        .query(By.css('mat-chip-listbox[aria-label="' + label + '"]'))
+        .triggerEventHandler('change', { value });
+      fixture.detectChanges();
+    }
+
+    it('searches from page 1 when Enter is pressed', () => {
+      fixture.debugElement.query(By.directive(MatPaginator)).componentInstance.nextPage();
+      typeSearch('lasagna');
+
+      searchInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+
+      expect(recipeServiceSpy.getRecipes).toHaveBeenLastCalledWith(1, 25, 'lasagna', undefined);
+    });
+
+    it('searches from the search button and explains an empty result', () => {
+      recipeServiceSpy.getRecipes.mockReturnValue(of(makePagedResult([], 1, 0)));
+      typeSearch('nothing');
+
+      fixture.nativeElement.querySelector('button[aria-label="Search recipes"]').click();
+      fixture.detectChanges();
+
+      expect(recipeServiceSpy.getRecipes).toHaveBeenLastCalledWith(1, 25, 'nothing', undefined);
+      expect(fixture.nativeElement.textContent).toContain('No recipes match your search.');
+    });
+
+    it('reloads the library with the selected dietary tags, and without them once cleared', () => {
+      selectTags('Filter library by dietary tag', ['Vegan']);
+      expect(recipeServiceSpy.getRecipes).toHaveBeenLastCalledWith(1, 25, undefined, ['Vegan']);
+
+      selectTags('Filter library by dietary tag', undefined);
+      expect(recipeServiceSpy.getRecipes).toHaveBeenLastCalledWith(1, 25, undefined, undefined);
+    });
+
+    it('matches with the tags chosen on the What Can I Make tab', async () => {
+      recipeServiceSpy.matchRecipes.mockReturnValue(throwError(() => new Error('boom')));
+      fixture.nativeElement.querySelectorAll('[role="tab"]')[1].click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      selectTags('Dietary tag filter', ['GlutenFree']);
+      (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[])
+        .find((button) => button.textContent?.includes('Find Matches'))!
+        .click();
+
+      expect(recipeServiceSpy.matchRecipes).toHaveBeenCalledWith(undefined, ['GlutenFree']);
+    });
+  });
 });

@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
+import { MatAutocomplete } from '@angular/material/autocomplete';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { By } from '@angular/platform-browser';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { of, Subject, throwError } from 'rxjs';
 import { CanonicalIngredientDto } from '../../core/models/inventory.models';
@@ -543,6 +545,75 @@ describe('IngredientAutocompleteComponent', () => {
       expect(snackBarMock.open).toHaveBeenCalledWith('Failed to create ingredient.', 'Dismiss', {
         duration: 4000,
       });
+    });
+  });
+
+  // ── Template wiring ───────────────────────────────────────────────────────
+
+  describe('template wiring', () => {
+    function input(): HTMLInputElement {
+      return fixture.nativeElement.querySelector('input');
+    }
+
+    function panel(): MatAutocomplete {
+      return fixture.debugElement.query(By.directive(MatAutocomplete)).componentInstance;
+    }
+
+    function selectOption(value: unknown): void {
+      fixture.debugElement
+        .query(By.directive(MatAutocomplete))
+        .triggerEventHandler('optionSelected', { option: { value } });
+    }
+
+    it('searches for what the user types into the input', async () => {
+      input().value = 'chi';
+      input().dispatchEvent(new Event('input'));
+      TestBed.tick();
+      await advanceTime(250);
+
+      expect(referenceDataServiceMock.searchIngredients).toHaveBeenCalledWith('chi');
+    });
+
+    it('marks the control touched when the input loses focus', () => {
+      const onTouched = vi.fn();
+      component.registerOnTouched(onTouched);
+
+      input().dispatchEvent(new Event('blur'));
+
+      expect(onTouched).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports an existing ingredient picked from the panel', () => {
+      const onChange = vi.fn();
+      component.registerOnChange(onChange);
+
+      selectOption(INGREDIENTS[1]);
+
+      expect(onChange).toHaveBeenCalledWith(INGREDIENTS[1]);
+    });
+
+    it('creates the typed ingredient when the create option is picked', async () => {
+      fixture.componentRef.setInput('defaultUnitOfMeasureId', 'unit-abc');
+      referenceDataServiceMock.createIngredient.mockReturnValue(of(INGREDIENTS[0]));
+      type('  Dragon Fruit ');
+      await advanceTime(250);
+
+      selectOption('__NEW__');
+
+      expect(referenceDataServiceMock.createIngredient).toHaveBeenCalledWith({
+        category: 'Other',
+        defaultUnitOfMeasureId: 'unit-abc',
+        name: 'Dragon Fruit',
+      });
+    });
+
+    it('never displays the create sentinel or a missing value as text', () => {
+      const display = panel().displayWith!;
+
+      expect(display(null)).toBe('');
+      expect(display('__NEW__')).toBe('');
+      expect(display('Basil')).toBe('Basil');
+      expect(display(INGREDIENTS[0])).toBe('Chicken Breast');
     });
   });
 });

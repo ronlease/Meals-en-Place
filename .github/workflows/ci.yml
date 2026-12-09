@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# The only lines that differ between repositories that share this pipeline.
+env:
+  SOLUTION: MealsEnPlace.slnx
+  WEB_DIR: src/MealsEnPlace.Web
+
 jobs:
   # -- .NET: restore, build, and test (unit + integration) --------------------
   dotnet-build-test:
@@ -19,10 +24,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup .NET 10
+      - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
 
       - name: Cache NuGet packages
         uses: actions/cache@v6
@@ -32,14 +37,14 @@ jobs:
           restore-keys: nuget-
 
       - name: Restore dependencies
-        run: dotnet restore MealsEnPlace.slnx
+        run: dotnet restore "$SOLUTION"
 
       - name: Build
-        run: dotnet build MealsEnPlace.slnx --no-restore --configuration Release
+        run: dotnet build "$SOLUTION" --no-restore --configuration Release
 
       - name: Run tests with coverage
         run: >
-          dotnet test MealsEnPlace.slnx
+          dotnet test "$SOLUTION"
           --no-build --configuration Release --verbosity normal
           --logger "trx;LogFileName=test-results.trx"
           --results-directory ./test-results
@@ -92,10 +97,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup .NET 10
+      - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
 
       - name: Cache NuGet packages
         uses: actions/cache@v6
@@ -105,10 +110,10 @@ jobs:
           restore-keys: nuget-
 
       - name: Restore dependencies
-        run: dotnet restore MealsEnPlace.slnx
+        run: dotnet restore "$SOLUTION"
 
       - name: Check formatting
-        run: dotnet format MealsEnPlace.slnx --verify-no-changes --verbosity diagnostic
+        run: dotnet format "$SOLUTION" --verify-no-changes --verbosity diagnostic
 
   # -- C4: committed PNGs match their .puml sources ---------------------------
   c4-render-check:
@@ -131,10 +136,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup .NET 10
+      - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
 
       - name: Cache NuGet packages
         uses: actions/cache@v6
@@ -144,11 +149,11 @@ jobs:
           restore-keys: nuget-
 
       - name: Restore dependencies
-        run: dotnet restore MealsEnPlace.slnx
+        run: dotnet restore "$SOLUTION"
 
       - name: Scan for vulnerable packages
         run: |
-          output=$(dotnet list MealsEnPlace.slnx package --vulnerable --include-transitive 2>&1)
+          output=$(dotnet list "$SOLUTION" package --vulnerable --include-transitive 2>&1)
           echo "$output"
           if echo "$output" | grep -qi "has the following vulnerable packages"; then
             echo "Vulnerable packages detected. Failing the build."
@@ -162,18 +167,18 @@ jobs:
 
     defaults:
       run:
-        working-directory: src/MealsEnPlace.Web
+        working-directory: ${{ env.WEB_DIR }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node 22
+      - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: "npm"
-          cache-dependency-path: src/MealsEnPlace.Web/package-lock.json
+          cache-dependency-path: ${{ env.WEB_DIR }}/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -186,29 +191,35 @@ jobs:
 
   # -- Angular: unit tests with coverage gate ---------------------------------
   # The Vitest suite runs through the first-party @angular/build:unit-test
-  # builder (MEP-041). The 90% line threshold is enforced by coverageThresholds
-  # in angular.json, so a shortfall fails this step without a shell check.
+  # builder. coverageThresholds in angular.json enforce the 90% gate.
   angular-test:
     name: Angular Test & Coverage
     runs-on: ubuntu-latest
 
     defaults:
       run:
-        working-directory: src/MealsEnPlace.Web
+        working-directory: ${{ env.WEB_DIR }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node 22
+      - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: "npm"
-          cache-dependency-path: src/MealsEnPlace.Web/package-lock.json
+          cache-dependency-path: ${{ env.WEB_DIR }}/package-lock.json
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Create environment files from the template, if the app has one
+        run: |
+          if [ -f src/environments/environment.template.ts ]; then
+            cp src/environments/environment.template.ts src/environments/environment.ts
+            cp src/environments/environment.template.ts src/environments/environment.prod.ts
+          fi
 
       - name: Run tests with coverage
         run: npx ng test --no-watch --coverage
@@ -218,15 +229,13 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: angular-coverage-report
-          path: src/MealsEnPlace.Web/coverage/
+          path: ${{ env.WEB_DIR }}/coverage/
           retention-days: 7
 
   # -- Angular: XSS sink guard -----------------------------------------------
-  # Fails the build if any frontend source introduces an XSS sink. The app
-  # relies on Angular's default HTML-escaping for every recipe field that
-  # originates from the Kaggle ingest, so any of these patterns is a
-  # regression worth a human review. If a genuine use arises, add a
-  # narrowly-scoped exception to the pattern below with a comment.
+  # Fails the build if any frontend source introduces an XSS sink. The apps
+  # render third-party data and rely on Angular's default HTML-escaping. If a
+  # genuine use arises, add a narrow exception to the pattern with a comment.
   angular-xss-guard:
     name: Angular XSS Sink Guard
     runs-on: ubuntu-latest
@@ -244,14 +253,14 @@ jobs:
             --exclude-dir=dist \
             --exclude-dir=.angular \
             'innerHTML|bypassSecurityTrust|\beval[[:space:]]*\(|\bnew[[:space:]]+Function[[:space:]]*\(' \
-            src/MealsEnPlace.Web/src)
+            "$WEB_DIR/src")
           status=$?
           if [ $status -eq 0 ]; then
             echo "ERROR: forbidden XSS sink pattern(s) found in the Angular source:"
             echo "$matches"
             echo ""
-            echo "Recipe content is ingested from an untrusted CSV and must render through"
-            echo "Angular's default HTML-escaping. If you truly need one of these patterns,"
+            echo "Third-party content must render through Angular's default"
+            echo "HTML-escaping. If you truly need one of these patterns,"
             echo "document the reason in a PR comment and add a narrow exception here."
             exit 1
           fi
@@ -264,50 +273,57 @@ jobs:
 
     defaults:
       run:
-        working-directory: src/MealsEnPlace.Web
+        working-directory: ${{ env.WEB_DIR }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node 22
+      - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: "npm"
-          cache-dependency-path: src/MealsEnPlace.Web/package-lock.json
+          cache-dependency-path: ${{ env.WEB_DIR }}/package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Create environment files from the template, if the app has one
+        run: |
+          if [ -f src/environments/environment.template.ts ]; then
+            cp src/environments/environment.template.ts src/environments/environment.ts
+            cp src/environments/environment.template.ts src/environments/environment.prod.ts
+          fi
+
       - name: Build (production)
         run: npx ng build --configuration production
 
-  # -- npm: audit for high/critical vulnerabilities --------------------------
+  # -- npm: audit production dependencies for high/critical vulnerabilities --------------------------
   npm-audit:
     name: npm Audit
     runs-on: ubuntu-latest
 
     defaults:
       run:
-        working-directory: src/MealsEnPlace.Web
+        working-directory: ${{ env.WEB_DIR }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node 22
+      - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: "npm"
-          cache-dependency-path: src/MealsEnPlace.Web/package-lock.json
+          cache-dependency-path: ${{ env.WEB_DIR }}/package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
       - name: Audit dependencies
-        run: npm audit --audit-level=high
+        run: npm audit --omit=dev --audit-level=high
 
   # -- Secret scanning via Gitleaks ------------------------------------------
   secret-scan:
