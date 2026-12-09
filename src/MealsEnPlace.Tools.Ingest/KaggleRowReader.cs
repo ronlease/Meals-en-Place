@@ -1,7 +1,5 @@
-using System.Globalization;
 using System.Text.Json;
 using CsvHelper;
-using CsvHelper.Configuration;
 
 namespace MealsEnPlace.Tools.Ingest;
 
@@ -46,24 +44,22 @@ internal static class KaggleRowReader
 
     private static IEnumerable<KaggleRow> StreamInternal(string csvPath, StreamCounters counters)
     {
-        using var reader = new StreamReader(csvPath);
-        var config = new CsvConfiguration(CultureInfo.InvariantCulture)
+        var options = new CsvReaderOptions
         {
-            HasHeaderRecord = true,
+            // Fixed, not detected: the dataset is comma-separated.
+            Separator = ',',
             // Ingest is resilient to malformed rows -- we count them and carry on.
-            BadDataFound = null,
-            MissingFieldFound = null
+            MalformedData = CsvMalformedDataHandling.Recover,
+            MissingField = CsvMissingFieldHandling.ReturnEmpty
         };
 
-        using var csv = new CsvReader(reader, config);
-        csv.Read();
-        csv.ReadHeader();
+        using var csv = CsvReader.FromFile(csvPath, options);
 
         while (csv.Read())
         {
             counters.TotalRowsRead++;
 
-            var source = csv.GetField("source") ?? string.Empty;
+            var source = csv["source"].ToString();
 
             if (source == ExcludedSourceLabel)
             {
@@ -76,13 +72,13 @@ internal static class KaggleRowReader
             {
                 row = new KaggleRow
                 {
-                    Directions = ParseJsonStringArray(csv.GetField("directions")),
-                    Ingredients = ParseJsonStringArray(csv.GetField("ingredients")),
-                    Link = StripNulBytes(csv.GetField("link")) ?? string.Empty,
-                    Ner = ParseJsonStringArray(csv.GetField("NER")),
+                    Directions = ParseJsonStringArray(csv["directions"].ToString()),
+                    Ingredients = ParseJsonStringArray(csv["ingredients"].ToString()),
+                    Link = StripNulBytes(csv["link"].ToString()) ?? string.Empty,
+                    Ner = ParseJsonStringArray(csv["NER"].ToString()),
                     Source = source,
-                    Site = StripNulBytes(csv.GetField("site")) ?? string.Empty,
-                    Title = StripNulBytes(csv.GetField("title")) ?? string.Empty
+                    Site = StripNulBytes(csv["site"].ToString()) ?? string.Empty,
+                    Title = StripNulBytes(csv["title"].ToString()) ?? string.Empty
                 };
             }
             catch (JsonException)
