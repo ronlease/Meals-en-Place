@@ -77,6 +77,7 @@ Read an item file only when working it.
 | [MEP-070](items/MEP-070.md) | Deferred Unit Token Residue: Stop Non-Unit Words Landing in the Unit Position | Backlog | High |
 | [MEP-071](items/MEP-071.md) | Chore: Fix TypeScript Member Ordering Violations and Raise the Rule to Error | Backlog | Low |
 | [MEP-072](archive/MEP-072.md) | Chore: Align Pipelines with All-By-Myshelf and Move to .NET 11 and Node 26 | Done | Medium |
+| [MEP-073](archive/MEP-073.md) | Chore: Refresh Dependencies and Drop the Stale undici Override | Done | Medium |
 
 ## Slice review
 
