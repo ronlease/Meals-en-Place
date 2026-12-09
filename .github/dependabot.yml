@@ -19,6 +19,13 @@ updates:
     target-branch: main
     open-pull-requests-limit: 10
     groups:
+      # A dependency joins the first group it matches, so this one stays on top.
+      nuget-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
       # EF Core, ASP.NET Core and Microsoft.Extensions.* ship on the .NET
       # release train and share a major. Keeping them in one group means a
       # framework bump arrives as a single PR rather than as halves that can
@@ -29,6 +36,8 @@ updates:
           - "Microsoft.EntityFrameworkCore*"
           - "Microsoft.Extensions*"
           - "Npgsql.EntityFrameworkCore*"
+        update-types:
+          - "major"
       # Test tooling moves together and touches no shipped code, so it is one
       # PR per week rather than one per package across two test projects.
       test-tooling:
@@ -39,6 +48,8 @@ updates:
           - "Moq"
           - "SQLitePCLRaw*"
           - "xunit*"
+        update-types:
+          - "major"
 
   # npm packages for the Angular frontend
   - package-ecosystem: npm
@@ -48,6 +59,13 @@ updates:
     target-branch: main
     open-pull-requests-limit: 5
     groups:
+      # A dependency joins the first group it matches, so this one stays on top.
+      npm-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
       # Angular core, Material/CDK, the CLI and build tooling, angular-eslint
       # and TypeScript all move on one release train and peer-depend on each
       # other's major. They have to upgrade together or not at all.
@@ -68,6 +86,8 @@ updates:
           - "@angular/*"
           - "angular-eslint"
           - "typescript"
+        update-types:
+          - "major"
       # Lint and format tooling with no peer tie to the Angular major.
       lint-and-format:
         patterns:
@@ -75,6 +95,8 @@ updates:
           - "eslint"
           - "prettier"
           - "typescript-eslint"
+        update-types:
+          - "major"
       # vitest and @vitest/coverage-v8 peer-depend on each other's major, so a
       # bump to one alone leaves npm ci ERESOLVE-broken until the other half
       # lands (#157, #158). Same failure shape as the angular/dotnet splits
@@ -83,12 +105,15 @@ updates:
         patterns:
           - "@vitest/*"
           - "vitest"
+        update-types:
+          - "major"
     ignore:
-      # @angular/compiler-cli@22 peers typescript ">=6.0 <6.1", so TypeScript 7
-      # cannot resolve here at all. It was proposed and closed twice already
+      # @angular/compiler-cli@22 peers typescript ">=6.0 <6.1", so nothing from
+      # 6.1 up can resolve here, and one such bump would break the whole
+      # minor-and-patch PR. TypeScript 7 was proposed and closed twice already
       # (#100, #128). Lift this the moment an Angular release widens the range.
       - dependency-name: "typescript"
-        versions: [">=7"]
+        versions: [">=6.1"]
 
   # GitHub Actions
   - package-ecosystem: github-actions
@@ -98,6 +123,15 @@ updates:
     target-branch: main
     open-pull-requests-limit: 5
     groups:
-      github-actions:
+      # A dependency joins the first group it matches, so this one stays on top.
+      github-actions-minor-and-patch:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      github-actions-major:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
