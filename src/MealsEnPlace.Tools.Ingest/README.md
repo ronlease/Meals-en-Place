@@ -122,6 +122,10 @@ ORDER BY ingredient_count DESC;
 windows, etc.) lands before the ingest begins. The ingest tool is only run **once** per clean
 database.
 
+## Recipe title key
+
+`RecipeTitleKeyNormalizer.Compute(title)` returns a grouping key for a recipe title (MEP-074). It lowercases, normalizes punctuation, drops a trailing `recipe`, strips leading filler words (`best`, `easy`, `grandma`, `old fashioned`) and unprotected possessives (`Nana's`), then singularizes the last token only. Protected possessives such as `devil's` and `shepherd's` stay. The key is never displayed and is not yet wired into the ingest loop; MEP-075 consumes it to drop duplicate recipes.
+
 ## Performance
 
 A full live ingest of the 2.23M-row CSV (filtering out the 588k Recipes1M rows) produces ~1.64M recipes, ~14M recipe ingredients, and ~146k canonical ingredients in roughly 40 minutes against local Postgres 16 on a mid-range desktop. The dominant cost is `SaveChangesAsync` batching; CSV parsing and in-memory resolution are not the bottleneck.
@@ -140,5 +144,6 @@ The tool reads `ConnectionStrings:DefaultConnection` from `appsettings.json`, wi
 - `CanonicalIngredientRegistry.cs` — in-memory dedup + upsert for `CanonicalIngredient` rows from NER tokens, plus longest-substring NER-to-ingredient linker
 - `InMemoryUnitOfMeasureResolver.cs` — pre-loaded unit-of-measure / alias lookup with deferred-queue upsert on miss
 - `IngestUnitOfMeasureResolution.cs` — result DTO for the resolver
+- `RecipeTitleKeyNormalizer.cs` — recipe title grouping key for dedup (MEP-074)
 
 `ContainerReferenceDetector` and `InstructionProseFilter` are reused from `MealsEnPlace.Api.Common` rather than duplicated here.

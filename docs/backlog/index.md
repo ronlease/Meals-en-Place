@@ -78,6 +78,8 @@ Read an item file only when working it.
 | [MEP-071](items/MEP-071.md) | Chore: Fix TypeScript Member Ordering Violations and Raise the Rule to Error | Backlog | Low |
 | [MEP-072](archive/MEP-072.md) | Chore: Align Pipelines with All-By-Myshelf and Move to .NET 11 and Node 26 | Done | Medium |
 | [MEP-073](archive/MEP-073.md) | Chore: Refresh Dependencies and Drop the Stale undici Override | Done | Medium |
+| [MEP-074](archive/MEP-074.md) | Recipe Title Key Normalizer for Ingest Deduplication | Done | High |
+| [MEP-075](items/MEP-075.md) | Drop Duplicate Recipes at Ingest | Backlog | High |
 
 ## Slice review
 
