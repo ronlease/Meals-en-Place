@@ -49,7 +49,7 @@ The tool automatically skips rows whose `source` column equals `Recipes1M`, per 
 - **Upserts canonical ingredients** from the NER column via `CanonicalIngredientRegistry`. Each unique NER token becomes a `CanonicalIngredient` row; raw ingredient strings link to the longest NER token they contain.
 - **Truncates over-length strings** at the EF-configured column caps before writing (recipe title, source URL, ingredient notes, unresolved-token sample columns). Over-length source URLs are dropped to null rather than truncated, since a truncated URL is worse than none.
 - **Applies `InstructionProseFilter`** to directions. Steps with first-person pronouns or >40 words after parenthetical stripping are dropped.
-- **Batches writes** in groups of 100 recipes (`IngestConstants.RecipeBatchSize`) with explicit `ChangeTracker.Clear()` between flushes so the working set stays bounded across the full 1.6M+ row run.
+- **Batches writes** in groups of 100 recipes (`IngestConstants.RecipeBatchSize`) with explicit `ChangeTracker.Clear()` between flushes so the EF working set stays bounded. Pass 1 separately holds one compact record per eligible row (interned ids, a 128-bit hash and a few flags) for the whole run.
 - **Backfills `RecipeReferenceCount`** at end-of-run via a single `UPDATE … FROM (SELECT … GROUP BY …)` statement so the denormalized autocomplete ranking column reflects the full ingested dataset without per-row overhead during the batch loop.
 
 ## Resetting and re-ingesting
@@ -133,7 +133,7 @@ Pass 1 has no side effects: no `CanonicalIngredient` rows, no queued unit tokens
 ### Rules
 
 1. Keep the best row for each non-empty title key (`RecipeTitleKeyNormalizer`). Rows with a blank key are never title-grouped.
-2. Among the survivors and all blank-title rows, rows with the same repost key keep only the best. The repost key is the 128-bit SHA-256 prefix of the row's ingredient lines, lowercased, whitespace collapsed and trimmed, sorted and joined with newlines. A row needs at least 3 non-empty lines to have one.
+2. Among the title-step survivors, rows with the same repost key keep only the best. The repost key is the 128-bit SHA-256 prefix of the row's ingredient lines, lowercased, whitespace collapsed and trimmed, sorted and joined with newlines. A row needs at least 3 non-empty lines to have one.
 
 Quality order inside a title group, best first:
 
@@ -143,7 +143,9 @@ Quality order inside a title group, best first:
 4. Usable source URL (non-blank and within the column cap).
 5. Earlier CSV row.
 
-Inside a repost group the order skips typicality, because scores from different title groups are not comparable: resolved, then kept steps, then usable URL, then earlier row.
+Inside a repost group the order is: fully resolved, larger title-key group (so the recipe survives under its most common name), more kept steps, usable URL, earlier row. It skips typicality, because scores from different title groups are not comparable.
+
+Rows with a blank title key are never grouped, in either step, so they are always kept.
 
 ### Typicality
 
@@ -155,7 +157,7 @@ This equals the MEP-075 share formula multiplied through by `N`. The score is ke
 
 ### Report columns
 
-`--dedup-report` writes one RFC 4180 row per dropped recipe, ordered by the dropped row's position in the CSV: `Rule`, `TitleKey`, `GroupSize`, `KeptTitle`, `KeptSourceUrl`, `KeptTypicalityScore`, `DroppedTitle`, `DroppedSourceUrl`. `Rule` is `Title` or `Repost`. For `Repost` rows, `TitleKey` is the dropped row's title key and `GroupSize` is the repost group size. Titles and links are held in memory only when the option is set.
+`--dedup-report` writes one RFC 4180 row per dropped recipe, ordered by the dropped row's position in the CSV: `Rule`, `TitleKey`, `GroupSize`, `KeptTitle`, `KeptSourceUrl`, `KeptTypicalityScore`, `DroppedTitle`, `DroppedSourceUrl`. `Rule` is `Title` or `Repost`. For `Repost` rows, `TitleKey` is the dropped row's title key and `GroupSize` is the repost group size. For `Title` rows, `KeptTitle` and `KeptSourceUrl` always name a row that is saved: when a title survivor itself loses the repost step, they follow it to the final survivor and `KeptTypicalityScore` is left empty. The file is UTF-8 with a byte order mark so Excel shows accented titles, and the path is checked before pass 1 starts (a bad path exits 1). Titles and links are held in memory only when the option is set.
 
 ### Workflow
 
@@ -172,7 +174,7 @@ Ingredient synonyms (shortening and margarine, cake flour and flour) still split
 
 ## Performance
 
-A full live ingest of the 2.23M-row CSV (filtering out the 588k Recipes1M rows) produces ~1.64M recipes, ~14M recipe ingredients, and ~146k canonical ingredients in roughly 40 minutes against local Postgres 16 on a mid-range desktop. The dominant cost is `SaveChangesAsync` batching; CSV parsing and in-memory resolution are not the bottleneck.
+A full ingest reads the 2.23M-row CSV twice (filtering out the 588k Recipes1M rows, ~1.64M eligible rows). Pass 1 measures every eligible row and writes nothing. Pass 2 saves only the kept recipes, about 775k after deduplication, so it writes roughly half of what the pre-MEP-075 ingest did. See the dry-run summary for exact counts and timing; the numbers below predate deduplication (~1.64M recipes, ~14M recipe ingredients, ~146k canonical ingredients in roughly 40 minutes against local Postgres 16). In pass 2 the dominant cost is `SaveChangesAsync` batching; CSV parsing and in-memory resolution are not the bottleneck.
 
 ## Connection string
 

@@ -32,6 +32,13 @@ if (!File.Exists(options.CsvPath))
     return IngestConstants.ExitCodeInvalidArguments;
 }
 
+if (options.DeduplicationReportPath is { } reportCheckPath
+    && DeduplicationReportWriter.TryPrepare(reportCheckPath) is { } reportError)
+{
+    Console.Error.WriteLine($"ERROR: {reportError}");
+    return IngestConstants.ExitCodeInvalidArguments;
+}
+
 // ── DI + config ───────────────────────────────────────────────────────────
 var configuration = new ConfigurationBuilder()
     .SetBasePath(AppContext.BaseDirectory)
@@ -84,7 +91,7 @@ if (options.Deduplicate)
     var passResult = RecipeDeduplicationPass.Run(
         KaggleRowReader.Stream(options.CsvPath).Rows,
         unitOfMeasureResolver,
-        captureReportDetails: options.DedupReportPath is not null,
+        captureReportDetails: options.DeduplicationReportPath is not null,
         onProgress: rowCount => Console.Write($"\rPass 1: read {rowCount:N0} rows..."));
     Console.WriteLine($"\rPass 1: read {passResult.RowCount:N0} rows. Dropping {passResult.Plan.Dropped.Count:N0}.");
 
@@ -94,7 +101,7 @@ if (options.Deduplicate)
     summary.DroppedAsRepost = passResult.Plan.DroppedAsRepost;
     summary.UniqueTitleKeys = passResult.Plan.UniqueTitleKeys;
 
-    if (options.DedupReportPath is { } reportPath)
+    if (options.DeduplicationReportPath is { } reportPath)
     {
         DeduplicationReportWriter.Write(reportPath, passResult);
         Console.WriteLine($"Deduplication report: {reportPath}");

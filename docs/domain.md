@@ -8,7 +8,7 @@ Single source for domain concepts and rules. Describes what the code does today.
 - **CanonicalIngredient**: normalized ingredient that inventory items and recipe ingredients map to ("Chicken Breast" regardless of brand). Has aliases and an `IngredientCategory`.
 - **UnitOfMeasure**: canonical unit with a base unit and a conversion factor. `UnitOfMeasureAlias` maps colloquial tokens to units.
 - **ContainerReference**: a packaging word (can, jar, box, packet, bag, bottle, carton, tube, container, envelope, package, pkg, pouch) where a unit should be. Never a unit of measure.
-- **Recipe**: title, source, ingredients, instructions, cuisine, dietary tags, serving count. Bulk catalog comes from the Kaggle ingest (`MealsEnPlace.Tools.Ingest`), which keeps one recipe per title key and drops reposts (same ingredient lines under another title); manual creation also exists.
+- **Recipe**: title, source, ingredients, instructions, cuisine, dietary tags, serving count. Bulk catalog comes from the Kaggle ingest (`MealsEnPlace.Tools.Ingest`), which keeps one recipe per title key, except where the same ingredient list survives under a more common title (reposts are dropped); manual creation also exists.
 - **RecipeIngredient**: recipe line with a canonical ingredient, quantity, unit, `IsContainerResolved`, and Notes (original text).
 - **DietaryTag**: Carnivore, DairyFree, GlutenFree, LowCarb, Vegan, Vegetarian. A recipe carries any number.
 - **MealPlan / MealPlanSlot**: weekly plan; one recipe per day and slot (Breakfast, Lunch, Dinner, Snack). Slots record consumption.

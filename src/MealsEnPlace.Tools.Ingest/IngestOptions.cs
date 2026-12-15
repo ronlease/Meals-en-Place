@@ -16,7 +16,7 @@ internal sealed class IngestOptions
     public bool Deduplicate { get; init; } = true;
 
     /// <summary>Optional path for the CSV listing every dropped recipe (<c>--dedup-report</c>).</summary>
-    public string? DedupReportPath { get; init; }
+    public string? DeduplicationReportPath { get; init; }
 
     /// <summary>
     /// When true, rows are read and measured but no database writes happen.
@@ -106,7 +106,7 @@ internal sealed class IngestOptions
         return new IngestOptions
         {
             CsvPath = csvPath,
-            DedupReportPath = dedupReportPath,
+            DeduplicationReportPath = dedupReportPath,
             Deduplicate = deduplicate,
             DryRun = dryRun,
             MaxRows = maxRows

@@ -67,10 +67,12 @@ internal sealed record DeduplicationPlan(
 /// title key; step 2 keeps the best row per repost key among the survivors and the
 /// blank-title rows.
 /// <para>
-/// Quality order, best first: fully resolved; higher typicality (title step, groups
+/// Title step quality order, best first: fully resolved; higher typicality (groups
 /// of <see cref="TypicalityMinimumGroupSize"/> or more); more retained steps; usable
-/// source URL; earlier row. The repost step skips typicality because scores from
-/// different title groups are not comparable.
+/// source URL; earlier row. Repost step order: fully resolved; larger title-key group
+/// (so the recipe survives under its most common name); more retained steps; usable
+/// source URL; earlier row. It skips typicality because scores from different title
+/// groups are not comparable. Rows with a blank title key are never grouped in either step.
 /// </para>
 /// <para>
 /// Typicality: with <c>c_i</c> the rows in a group containing name i, <c>N</c> the group
@@ -90,23 +92,30 @@ internal static class RecipeDeduplicationPlanner
         var kept = new bool[records.Count];
         var dropped = new List<DroppedRecipe>();
 
-        var uniqueTitleKeys = PlanTitleStep(records, kept, dropped);
+        var groupSizes = new int[records.Count];
+        var uniqueTitleKeys = PlanTitleStep(records, kept, dropped, groupSizes);
         var droppedAsTitle = dropped.Count;
 
-        PlanRepostStep(records, kept, dropped);
+        PlanRepostStep(records, kept, dropped, groupSizes);
         var droppedAsRepost = dropped.Count - droppedAsTitle;
+        RemapKeptOrdinals(dropped, droppedAsTitle);
 
         dropped.Sort((left, right) => left.DroppedOrdinal.CompareTo(right.DroppedOrdinal));
         return new DeduplicationPlan(kept, dropped, uniqueTitleKeys, droppedAsTitle, droppedAsRepost);
     }
 
-    private static int PlanTitleStep(IReadOnlyList<RecipeQualityRecord> records, bool[] kept, List<DroppedRecipe> dropped)
+    private static int PlanTitleStep(
+        IReadOnlyList<RecipeQualityRecord> records,
+        bool[] kept,
+        List<DroppedRecipe> dropped,
+        int[] groupSizes)
     {
         var keyed = new List<long>(records.Count);
         for (var ordinal = 0; ordinal < records.Count; ordinal++)
         {
             if (records[ordinal].TitleKeyId == RecipeQualityRecord.NoTitleKey)
             {
+                // Blank title keys are never grouped, in either step.
                 kept[ordinal] = true;
                 continue;
             }
@@ -135,6 +144,11 @@ internal static class RecipeDeduplicationPlanner
             }
 
             uniqueTitleKeys++;
+            foreach (var ordinal in ordinals)
+            {
+                groupSizes[ordinal] = ordinals.Length;
+            }
+
             ResolveTitleGroup(records, ordinals, titleKeyId, kept, dropped);
             start = end;
         }
@@ -217,12 +231,16 @@ internal static class RecipeDeduplicationPlanner
         return scores;
     }
 
-    private static void PlanRepostStep(IReadOnlyList<RecipeQualityRecord> records, bool[] kept, List<DroppedRecipe> dropped)
+    private static void PlanRepostStep(
+        IReadOnlyList<RecipeQualityRecord> records,
+        bool[] kept,
+        List<DroppedRecipe> dropped,
+        int[] groupSizes)
     {
         var candidates = new List<(UInt128 Key, int Ordinal)>();
         for (var ordinal = 0; ordinal < records.Count; ordinal++)
         {
-            if (kept[ordinal] && records[ordinal].HasRepostKey)
+            if (kept[ordinal] && records[ordinal].HasRepostKey && records[ordinal].TitleKeyId != RecipeQualityRecord.NoTitleKey)
             {
                 candidates.Add((records[ordinal].RepostKey, ordinal));
             }
@@ -245,10 +263,34 @@ internal static class RecipeDeduplicationPlanner
 
             if (end - start > 1)
             {
-                ResolveRepostGroup(records, candidates, start, end, kept, dropped);
+                ResolveRepostGroup(records, candidates, start, end, kept, dropped, groupSizes);
             }
 
             start = end;
+        }
+    }
+
+    // A title survivor can lose the repost step. Point its title drops at the row that
+    // finally survives, and clear the score, which belonged to the old survivor's group.
+    private static void RemapKeptOrdinals(List<DroppedRecipe> dropped, int titleDropCount)
+    {
+        var repostWinnerByOrdinal = new Dictionary<int, int>();
+        for (var index = titleDropCount; index < dropped.Count; index++)
+        {
+            repostWinnerByOrdinal[dropped[index].DroppedOrdinal] = dropped[index].KeptOrdinal;
+        }
+
+        if (repostWinnerByOrdinal.Count == 0)
+        {
+            return;
+        }
+
+        for (var index = 0; index < titleDropCount; index++)
+        {
+            if (repostWinnerByOrdinal.TryGetValue(dropped[index].KeptOrdinal, out var winner))
+            {
+                dropped[index] = dropped[index] with { KeptOrdinal = winner, KeptScore = null };
+            }
         }
     }
 
@@ -258,12 +300,20 @@ internal static class RecipeDeduplicationPlanner
         int start,
         int end,
         bool[] kept,
-        List<DroppedRecipe> dropped)
+        List<DroppedRecipe> dropped,
+        int[] groupSizes)
     {
         var best = start;
         for (var index = start + 1; index < end; index++)
         {
-            if (IsBetter(records, candidates[index].Ordinal, null, candidates[best].Ordinal, null))
+            if (IsBetter(
+                records,
+                candidates[index].Ordinal,
+                null,
+                candidates[best].Ordinal,
+                null,
+                groupSizes[candidates[index].Ordinal],
+                groupSizes[candidates[best].Ordinal]))
             {
                 best = index;
             }
@@ -290,7 +340,9 @@ internal static class RecipeDeduplicationPlanner
         int candidate,
         TypicalityScore? candidateScore,
         int best,
-        TypicalityScore? bestScore)
+        TypicalityScore? bestScore,
+        int candidateGroupSize = 0,
+        int bestGroupSize = 0)
     {
         var left = records[candidate];
         var right = records[best];
@@ -298,6 +350,12 @@ internal static class RecipeDeduplicationPlanner
         if (left.IsFullyResolved != right.IsFullyResolved)
         {
             return left.IsFullyResolved;
+        }
+
+        // Equal in the title step; the repost step prefers the more common name.
+        if (candidateGroupSize != bestGroupSize)
+        {
+            return candidateGroupSize > bestGroupSize;
         }
 
         if (candidateScore is { } leftScore && bestScore is { } rightScore)

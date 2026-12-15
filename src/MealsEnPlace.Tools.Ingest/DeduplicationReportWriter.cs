@@ -16,7 +16,7 @@ internal static class DeduplicationReportWriter
     /// <param name="result">Pass 1 output; the builder must have captured report details.</param>
     public static void Write(string path, RecipeDeduplicationPassResult result)
     {
-        using var writer = new StreamWriter(path, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        using var writer = new StreamWriter(path, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         writer.NewLine = "\r\n";
         writer.WriteLine(Header);
 
@@ -25,13 +25,30 @@ internal static class DeduplicationReportWriter
         {
             writer.WriteLine(string.Join(',',
                 drop.Rule.ToString(),
-                Quote(builder.TitleKeys[drop.TitleKeyId]),
+                drop.TitleKeyId == RecipeQualityRecord.NoTitleKey ? string.Empty : Quote(builder.TitleKeys[drop.TitleKeyId]),
                 drop.GroupSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 Quote(builder.Titles[drop.KeptOrdinal]),
                 Quote(builder.SourceUrls[drop.KeptOrdinal]),
                 drop.KeptScore?.Format() ?? string.Empty,
                 Quote(builder.Titles[drop.DroppedOrdinal]),
                 Quote(builder.SourceUrls[drop.DroppedOrdinal])));
+        }
+    }
+
+    /// <summary>
+    /// Creates (or truncates) the report file so a bad path fails before pass 1.
+    /// Returns an error message, or null on success.
+    /// </summary>
+    public static string? TryPrepare(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return $"cannot write --dedup-report file '{path}': {ex.Message}";
         }
     }
 

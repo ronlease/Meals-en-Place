@@ -3,9 +3,11 @@ using MealsEnPlace.Api.Models.Entities;
 namespace MealsEnPlace.Tools.Ingest;
 
 /// <summary>
-/// Result of an <see cref="InMemoryUnitOfMeasureResolver.NormalizeOrDefer"/>
-/// call. Either resolved to a canonical <c>UnitOfMeasure</c>, or deferred to
-/// the review queue. Two further outcomes never queue: a junk line
+/// Result of an <see cref="InMemoryUnitOfMeasureResolver.Classify"/> or
+/// <see cref="InMemoryUnitOfMeasureResolver.NormalizeOrDefer"/> call. Either
+/// resolved to a canonical <c>UnitOfMeasure</c>, or deferred. A deferred token
+/// is queued for review only by <see cref="InMemoryUnitOfMeasureResolver.NormalizeOrDefer"/>
+/// or <see cref="InMemoryUnitOfMeasureResolver.RecordDeferral"/>, never by <c>Classify</c>. Two further outcomes never queue: a junk line
 /// (<see cref="IsJunkLine"/>, no ingredient quantity at all) and a to-taste
 /// seasoning (<see cref="IsToTaste"/>, quantity 0 in "ea").
 /// </summary>

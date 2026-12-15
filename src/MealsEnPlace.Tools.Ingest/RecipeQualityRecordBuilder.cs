@@ -15,6 +15,7 @@ internal sealed class RecipeQualityRecordBuilder
     /// <summary>Minimum non-empty ingredient lines for a row to carry a repost key.</summary>
     public const int RepostMinimumLineCount = 3;
 
+    private readonly Dictionary<string, int> _nameIdByCleanedToken = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _ingredientNameIds = new(StringComparer.Ordinal);
     private readonly InMemoryUnitOfMeasureResolver _resolver;
     private readonly List<string> _sourceUrls = [];
@@ -108,16 +109,23 @@ internal sealed class RecipeQualityRecordBuilder
         var ids = new SortedSet<int>();
         foreach (var token in cleanedNerTokens)
         {
-            var name = CanonicalNameNormalizer.Default.Normalize(token);
-            if (name.Length == 0)
+            // Memoized: about 146k distinct tokens across millions of rows.
+            if (!_nameIdByCleanedToken.TryGetValue(token, out var id))
             {
-                continue;
+                var name = CanonicalNameNormalizer.Default.Normalize(token);
+                id = -1;
+                if (name.Length > 0 && !_ingredientNameIds.TryGetValue(name, out id))
+                {
+                    id = _ingredientNameIds.Count;
+                    _ingredientNameIds[name] = id;
+                }
+
+                _nameIdByCleanedToken[token] = id;
             }
 
-            if (!_ingredientNameIds.TryGetValue(name, out var id))
+            if (id < 0)
             {
-                id = _ingredientNameIds.Count;
-                _ingredientNameIds[name] = id;
+                continue;
             }
 
             ids.Add(id);

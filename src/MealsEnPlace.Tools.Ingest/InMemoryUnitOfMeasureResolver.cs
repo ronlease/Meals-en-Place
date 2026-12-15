@@ -20,8 +20,9 @@ namespace MealsEnPlace.Tools.Ingest;
 /// (<see cref="MeasureStringParseResult.IsCountFallbackEligible"/>: only when the
 /// parser confirms the leftover text is the ingredient noun or a size
 /// descriptor was skipped; a leading word such as "heaping" is tried as a unit
-/// candidate rather than assumed to be a count). When no step matches, writes (or upserts) an <see cref="UnresolvedUnitOfMeasureToken"/>
-/// row via the supplied DbContext instead of invoking Claude.
+/// candidate rather than assumed to be a count). When no step matches, <see cref="NormalizeOrDefer"/> writes (or upserts) an <see cref="UnresolvedUnitOfMeasureToken"/>
+/// row via the supplied DbContext instead of invoking Claude. <see cref="Classify"/> runs the same
+/// steps with no side effects, and <see cref="RecordDeferral"/> does the queueing (MEP-075).
 /// </para>
 /// <para>
 /// Instance is NOT thread-safe; ingest is single-threaded by design.

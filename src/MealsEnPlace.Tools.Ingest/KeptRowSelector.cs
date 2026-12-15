@@ -4,6 +4,7 @@ namespace MealsEnPlace.Tools.Ingest;
 /// Pass 2 row filter (MEP-075). Yields only the rows pass 1 kept, identifying a row
 /// by its ordinal among the rows the reader yields, and stops once
 /// <c>--max-rows</c> recipes have been yielded. Skipped rows never count toward the cap.
+/// Throws <see cref="InvalidOperationException"/> when the CSV yields more or fewer rows than pass 1 saw.
 /// </summary>
 internal sealed class KeptRowSelector
 {
@@ -34,6 +35,11 @@ internal sealed class KeptRowSelector
                 yield break;
             }
 
+            if (_kept is not null && ordinal >= _kept.Length)
+            {
+                throw ChangedBetweenPasses();
+            }
+
             var isKept = _kept is null || _kept[ordinal];
             ordinal++;
             if (!isKept)
@@ -44,5 +50,13 @@ internal sealed class KeptRowSelector
             yielded++;
             yield return row;
         }
+
+        if (_kept is not null && ordinal < _kept.Length)
+        {
+            throw ChangedBetweenPasses();
+        }
     }
+
+    private static InvalidOperationException ChangedBetweenPasses() =>
+        new("The CSV changed between pass 1 and pass 2: the row counts differ. Re-run the ingest.");
 }

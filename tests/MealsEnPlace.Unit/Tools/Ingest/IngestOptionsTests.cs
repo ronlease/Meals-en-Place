@@ -42,7 +42,7 @@
 //
 // Scenario: Deduplication is on by default
 //   Given args "--csv path.csv"
-//   Then Deduplicate is true and DedupReportPath is null
+//   Then Deduplicate is true and DeduplicationReportPath is null
 //
 // Scenario: --no-dedup turns deduplication off
 //
@@ -179,7 +179,7 @@ public class IngestOptionsTests
         var opts = IngestOptions.Parse(["--csv", "path.csv"]);
 
         opts!.Deduplicate.Should().BeTrue();
-        opts.DedupReportPath.Should().BeNull();
+        opts.DeduplicationReportPath.Should().BeNull();
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public class IngestOptionsTests
     [Fact]
     public void Parse_DedupReport_ReadsPath() =>
         IngestOptions.Parse(["--csv", "path.csv", "--dry-run", "--dedup-report", "report.csv"])!
-            .DedupReportPath.Should().Be("report.csv");
+            .DeduplicationReportPath.Should().Be("report.csv");
 
     [Theory]
     [InlineData("--csv", "path.csv", "--dedup-report")]

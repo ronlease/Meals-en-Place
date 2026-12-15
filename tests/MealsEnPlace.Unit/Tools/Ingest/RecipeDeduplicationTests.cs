@@ -66,13 +66,21 @@
 //   Given a row whose unit token would be deferred
 //   Then no UnresolvedUnitOfMeasureToken row is queued
 //
-// Scenario: A blank-title row can still be a repost
+// Scenario: Blank-title rows leave the repost step too
 //   Given a blank-title row and a titled row with the same 3 ingredient lines
-//   Then 1 recipe is saved and 1 is dropped as repost
+//   Then both are saved
 //
 // Scenario: The repost step ignores typicality
-//   Given two reposts under different title groups where the earlier has fewer steps
+//   Given two reposts from title groups of 5 with equal sizes, the more typical one with fewer steps
 //   Then the one with more steps wins
+//
+// Scenario: The repost step prefers the larger title group over more steps
+//   Given a repost between a title group of 5 and a single-row group with more steps
+//   Then the group of 5's survivor wins
+//
+// Scenario: Report kept rows are always saved rows
+//   Given a title survivor that loses the repost step
+//   Then its title drops point at the final survivor with an empty score
 
 using FluentAssertions;
 using MealsEnPlace.Tools.Ingest;
@@ -290,7 +298,7 @@ public class RecipeDeduplicationTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Plan_BlankTitleWithSameIngredientLines_IsStillARepost()
+    public void Plan_BlankTitleWithSameIngredientLines_BothSaved()
     {
         var rows = new[]
         {
@@ -300,31 +308,76 @@ public class RecipeDeduplicationTests : IAsyncLifetime
 
         var result = _support.RunPassOne(rows);
 
-        CountSaved(rows, result).Should().Be(1);
-        result.Plan.DroppedAsRepost.Should().Be(1);
-        KeptOrdinals(result).Should().Equal(0);
+        CountSaved(rows, result).Should().Be(2);
+        result.Plan.DroppedAsRepost.Should().Be(0);
     }
 
     [Fact]
     public void Plan_RepostStep_SkipsTypicality()
     {
-        // Row 0 is the most typical in a 5-row "pound cake" group but has fewer steps than row 5,
-        // its repost twin under another title key. Typicality scores from different groups are
-        // not comparable, so steps decide.
-        var rows = new List<KaggleRow>
+        // Two title groups of 5 (equal sizes). Row 0 scores 1.000 in its group but has 1 step.
+        // Row 5 scores 0.909 in its group but has 7 steps. Both carry the same ingredient lines.
+        // Typicality is not comparable across groups, so steps decide and row 5 wins.
+        string[] shared = ["9 c. rice", "8 c. beans", "7 c. corn"];
+        string[] riceBeans = ["rice", "beans"];
+        var rows = new List<KaggleRow> { Row("Pound Cake", Pound, stepCount: 1, ingredients: shared) };
+        for (var index = 0; index < 4; index++)
         {
-            Row("Pound Cake", Pound, stepCount: 2),
-            Row("Pound Cake", Pound, stepCount: 1),
-            Row("Pound Cake", Pound, stepCount: 1),
-            Row("Pound Cake", Pound, stepCount: 1),
-            Row("Pound Cake", [.. Pound, "mace"], stepCount: 1),
-            Row("Cream Cake", Pound, stepCount: 7)
-        };
+            rows.Add(Row("Pound Cake", Pound, stepCount: 1));
+        }
+
+        rows.Add(Row("Cream Cake", riceBeans, stepCount: 7, ingredients: shared));
+        rows.Add(Row("Cream Cake", riceBeans, stepCount: 1));
+        rows.Add(Row("Cream Cake", riceBeans, stepCount: 1));
+        rows.Add(Row("Cream Cake", riceBeans, stepCount: 1));
+        rows.Add(Row("Cream Cake", [.. riceBeans, "corn"], stepCount: 1));
 
         var result = _support.RunPassOne(rows);
 
         result.Plan.DroppedAsRepost.Should().Be(1);
         KeptOrdinals(result).Should().Equal(5);
+    }
+
+    [Fact]
+    public void Plan_RepostStep_PrefersLargerTitleGroupOverMoreSteps()
+    {
+        string[] shared = ["9 c. rice", "8 c. beans", "7 c. corn"];
+        var rows = new List<KaggleRow> { Row("Ambrosia", Pound, stepCount: 1, ingredients: shared) };
+        for (var index = 0; index < 4; index++)
+        {
+            rows.Add(Row("Ambrosia", Pound, stepCount: 1));
+        }
+
+        rows.Add(Row("Easy Ambrosia Salad", Pound, stepCount: 7, ingredients: shared));
+
+        var result = _support.RunPassOne(rows);
+
+        result.Plan.DroppedAsRepost.Should().Be(1);
+        KeptOrdinals(result).Should().Equal(0);
+    }
+
+    [Fact]
+    public void Plan_TitleSurvivorLosingRepost_RemapsReportKeptRowToFinalSurvivor()
+    {
+        string[] shared = ["9 c. rice", "8 c. beans", "7 c. corn"];
+        var rows = new List<KaggleRow>
+        {
+            Row("Pound Cake", Pound, ingredients: shared),
+            Row("Pound Cake", Pound, stepCount: 1)
+        };
+        for (var index = 0; index < 5; index++)
+        {
+            rows.Add(Row("Cream Cake", Pound, ingredients: index == 0 ? shared : null));
+        }
+
+        var result = _support.RunPassOne(rows, captureReportDetails: true);
+
+        result.Plan.Dropped.Should().NotBeEmpty();
+        result.Plan.Dropped.Should().OnlyContain(drop => result.Plan.Kept[drop.KeptOrdinal] && !result.Plan.Kept[drop.DroppedOrdinal]);
+        var remapped = result.Plan.Dropped.Single(drop => drop.DroppedOrdinal == 1);
+        remapped.KeptOrdinal.Should().Be(2);
+        remapped.KeptScore.Should().BeNull();
+        remapped.GroupSize.Should().Be(2);
     }
 
     [Fact]
@@ -363,12 +416,19 @@ public class RecipeDeduplicationTests : IAsyncLifetime
     [Fact]
     public void PassOne_DeferredUnit_QueuesNothing()
     {
-        var rows = new[] { Row("Pound Cake", ["butter"], ingredients: ["2 sprigs butter"]) };
+        var rows = new[]
+        {
+            Row("Pound Cake", ["thyme"], stepCount: 9, ingredients: ["2 sprigs thyme"]),
+            Row("Pound Cake", ["thyme"], stepCount: 1, ingredients: ["2 c. thyme"])
+        };
+
+        IngredientLineClassifier.Classify(rows[0].Ingredients[0], ["thyme"], _support.Resolver)
+            .Kind.Should().Be(IngredientLineKind.Deferred);
 
         var result = _support.RunPassOne(rows);
 
+        KeptOrdinals(result).Should().Equal(1);
         _support.DbContext.UnresolvedUnitOfMeasureTokens.Local.Should().BeEmpty();
         _support.DbContext.ChangeTracker.HasChanges().Should().BeFalse();
-        result.Plan.Kept.Should().Equal(true);
     }
 }

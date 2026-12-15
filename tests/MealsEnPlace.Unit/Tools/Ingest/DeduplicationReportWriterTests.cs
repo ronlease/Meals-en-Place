@@ -11,6 +11,10 @@
 //   Given a dropped title containing a comma and a quote
 //   Then the field is wrapped in quotes with the quote doubled
 //
+// Scenario: A drop with no title key writes an empty TitleKey
+// Scenario: The report starts with a UTF-8 byte order mark
+// Scenario: TryPrepare fails on a missing directory and creates the file otherwise
+//
 // Scenario: A repost row carries the dropped row's title key and an empty score
 //   Given a repost drop
 //   Then Rule is "Repost", TitleKey is the dropped row's key and the score is empty
@@ -94,6 +98,77 @@ public class DeduplicationReportWriterTests : IAsyncLifetime
 
         lines.Should().HaveCount(2);
         lines[1].Should().Be("Repost,cream cheese loaf,2,Million Dollar Pound Cake,,,Cream Cheese Loaf,");
+    }
+
+    [Fact]
+    public async Task Write_DropWithNoTitleKey_WritesEmptyTitleKey()
+    {
+        var builder = new RecipeQualityRecordBuilder(_support.Resolver, captureReportDetails: true);
+        builder.Build(Row("Kept", Pound));
+        builder.Build(Row("Dropped", Pound));
+        var plan = new DeduplicationPlan(
+            [true, false],
+            [new DroppedRecipe(DeduplicationRule.Repost, 1, 0, RecipeQualityRecord.NoTitleKey, 2, null)],
+            0,
+            0,
+            1);
+        var path = Path.Combine(Path.GetTempPath(), $"dedup-report-{Guid.NewGuid():N}.csv");
+
+        try
+        {
+            DeduplicationReportWriter.Write(path, new RecipeDeduplicationPassResult(plan, builder, 2));
+            var lines = await File.ReadAllLinesAsync(path);
+
+            lines[1].Should().Be("Repost,,2,Kept,,,Dropped,");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Write_Report_StartsWithUtf8ByteOrderMark()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"dedup-report-{Guid.NewGuid():N}.csv");
+
+        try
+        {
+            DeduplicationReportWriter.Write(
+                path, _support.RunPassOne([Row("Crème Brûlée", Pound), Row("Best Crème Brûlée", Pound)], captureReportDetails: true));
+            var bytes = await File.ReadAllBytesAsync(path);
+
+            bytes.Take(3).Should().Equal(0xEF, 0xBB, 0xBF);
+            System.Text.Encoding.UTF8.GetString(bytes).Should().Contain("Crème Brûlée");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void TryPrepare_MissingDirectory_ReturnsError()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}", "report.csv");
+
+        DeduplicationReportWriter.TryPrepare(path).Should().NotBeNull().And.Contain("--dedup-report");
+    }
+
+    [Fact]
+    public void TryPrepare_WritablePath_CreatesFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"dedup-report-{Guid.NewGuid():N}.csv");
+
+        try
+        {
+            DeduplicationReportWriter.TryPrepare(path).Should().BeNull();
+            File.Exists(path).Should().BeTrue();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Theory]
