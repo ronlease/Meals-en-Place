@@ -10,6 +10,15 @@ internal sealed class IngestOptions
     public required string CsvPath { get; init; }
 
     /// <summary>
+    /// When false (<c>--no-dedup</c>), pass 1 is skipped and every eligible row is
+    /// ingested (MEP-075). Default true.
+    /// </summary>
+    public bool Deduplicate { get; init; } = true;
+
+    /// <summary>Optional path for the CSV listing every dropped recipe (<c>--dedup-report</c>).</summary>
+    public string? DeduplicationReportPath { get; init; }
+
+    /// <summary>
     /// When true, rows are read and measured but no database writes happen.
     /// Summary stats still print. Default false.
     /// </summary>
@@ -31,6 +40,8 @@ internal sealed class IngestOptions
         string? csvPath = null;
         var dryRun = false;
         int? maxRows = null;
+        string? dedupReportPath = null;
+        var deduplicate = true;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -49,8 +60,20 @@ internal sealed class IngestOptions
                     csvPath = args[++i];
                     break;
 
+                case "--dedup-report":
+                    if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                    {
+                        throw new ArgumentException("--dedup-report requires a path argument");
+                    }
+                    dedupReportPath = args[++i];
+                    break;
+
                 case "--dry-run":
                     dryRun = true;
+                    break;
+
+                case "--no-dedup":
+                    deduplicate = false;
                     break;
 
                 case "--max-rows":
@@ -75,9 +98,16 @@ internal sealed class IngestOptions
             throw new ArgumentException("--csv <path> is required");
         }
 
+        if (!deduplicate && dedupReportPath is not null)
+        {
+            throw new ArgumentException("--dedup-report cannot be combined with --no-dedup");
+        }
+
         return new IngestOptions
         {
             CsvPath = csvPath,
+            DeduplicationReportPath = dedupReportPath,
+            Deduplicate = deduplicate,
             DryRun = dryRun,
             MaxRows = maxRows
         };
@@ -89,10 +119,12 @@ internal sealed class IngestOptions
 
         Ingests recipes from the Kaggle "Recipe Dataset (over 2M)" CSV into the
         local MealsEnPlace database. Rows with source='Recipes1M' are skipped
-        automatically per the MEP-025 spike decision.
+        automatically per the MEP-025 spike decision. A first pass keeps one
+        recipe per title key and drops reposts (MEP-075) unless --no-dedup is set.
 
         USAGE
           MealsEnPlace.Tools.Ingest --csv <path> [--dry-run] [--max-rows N]
+              [--no-dedup | --dedup-report <path>]
 
         OPTIONS
           --csv <path>       Path to recipes_data.csv on the local machine.
@@ -102,7 +134,12 @@ internal sealed class IngestOptions
                              Useful for validating a CSV before committing to a
                              full ingest run.
           --max-rows N       Cap the number of ingested rows (excluding skipped
-                             Recipes1M rows). Useful for smoke-testing.
+                             Recipes1M rows). Useful for smoke-testing. Pass 1
+                             still reads every row; the cap counts saved recipes.
+          --no-dedup         Skip the deduplication pass and ingest every row.
+          --dedup-report <path>
+                             Write a CSV listing every recipe dropped by the
+                             deduplication pass. Cannot be combined with --no-dedup.
           --help, -h         Print this usage text.
 
         EXIT CODES

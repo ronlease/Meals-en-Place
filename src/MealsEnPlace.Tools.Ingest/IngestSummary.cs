@@ -37,6 +37,18 @@ internal sealed class IngestSummary
 
     public int DeterministicallyResolvedIngredients { get; set; }
 
+    /// <summary>True when the deduplication pass ran (MEP-075); the dedup counts print only then.</summary>
+    public bool DeduplicationRan { get; set; }
+
+    /// <summary>Recipes dropped because a better recipe shares their title key.</summary>
+    public int DroppedAsDuplicateTitle { get; set; }
+
+    /// <summary>Recipes dropped because a better recipe under another title has the same ingredient lines.</summary>
+    public int DroppedAsRepost { get; set; }
+
+    /// <summary>Distinct non-empty title keys seen by the deduplication pass.</summary>
+    public int UniqueTitleKeys { get; set; }
+
     public TimeSpan Elapsed => _stopwatch.Elapsed;
 
     public int IngredientsWithoutNerMatch { get; set; }
@@ -311,6 +323,14 @@ internal sealed class IngestSummary
             ? " (stream terminated early by --max-rows cap)"
             : string.Empty;
 
+        var nl = Environment.NewLine;
+        var deduplicationBlock = DeduplicationRan
+            ? $"Deduplication{nl}" +
+              $"  Unique title keys:           {UniqueTitleKeys:N0}{nl}" +
+              $"  Dropped as duplicate title:  {DroppedAsDuplicateTitle:N0}{nl}" +
+              $"  Dropped as repost:           {DroppedAsRepost:N0}{nl}{nl}"
+            : string.Empty;
+
         return $"""
 
             MealsEnPlace.Tools.Ingest summary
@@ -324,7 +344,7 @@ internal sealed class IngestSummary
               Skipped (source=Recipes1M):  {streamCounters.SkippedRecipes1M:N0}
               Skipped (malformed JSON):    {streamCounters.MalformedRowsSkipped:N0}
 
-            Recipes
+            {deduplicationBlock}Recipes
               Ingested:                    {RecipesIngested:N0}
               Fully resolved:              {RecipesFullyResolved:N0} of {RecipesIngested:N0} ({recipesResolvedPercent:0.0}%)
               Blocked only by container:   {RecipesBlockedOnlyByContainer:N0} ({Percent(RecipesBlockedOnlyByContainer)}%)

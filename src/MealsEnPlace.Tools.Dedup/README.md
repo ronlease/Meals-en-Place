@@ -73,7 +73,7 @@ The tool reads `ConnectionStrings:DefaultConnection` from `appsettings.json`, wi
 - `DedupOptions.cs` — CLI argument parsing
 - `DedupConstants.cs` — batch size, exit codes
 - `DedupSummary.cs` — running counters and final summary formatter
-- `CanonicalNameNormalizer.cs` — pure string normalizer producing fold-group keys
+- `CanonicalNameNormalizer` lives in `MealsEnPlace.Tools.Common` (shared with `MealsEnPlace.Tools.Ingest`)
 - `FoldGroupResolver.cs` — pure function from candidates to `FoldGroup`s with survivor selection
 - `FoldGroup.cs` — DTOs for a fold group + its candidate
 - `CanonicalIngredientDedupRunner.cs` — orchestrates the DB work (snapshot load, plan, apply)

@@ -1,10 +1,10 @@
 using System.Text.RegularExpressions;
 
-namespace MealsEnPlace.Tools.Dedup;
+namespace MealsEnPlace.Tools.Common;
 
 /// <summary>
 /// Pure string normalizer that produces a fold-group key for a
-/// <see cref="MealsEnPlace.Api.Models.Entities.CanonicalIngredient"/> name.
+/// <c>CanonicalIngredient</c> name.
 /// Two canonical names that normalize to the same key are considered
 /// morphological variants of the same ingredient and become fold candidates.
 /// <para>
@@ -25,7 +25,7 @@ namespace MealsEnPlace.Tools.Dedup;
 /// list build a new instance.
 /// </para>
 /// </summary>
-internal sealed class CanonicalNameNormalizer
+public sealed class CanonicalNameNormalizer
 {
     /// <summary>
     /// Cosmetic prep-cut modifiers that do not change which ingredient is

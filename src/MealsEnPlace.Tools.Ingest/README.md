@@ -5,14 +5,16 @@ Offline console tool that imports recipes from the Kaggle "Recipe Dataset (over 
 ## Usage
 
 ```bash
-MealsEnPlace.Tools.Ingest --csv <path> [--dry-run] [--max-rows N]
+MealsEnPlace.Tools.Ingest --csv <path> [--dry-run] [--max-rows N] [--no-dedup | --dedup-report <path>]
 ```
 
 ### Arguments
 
 - `--csv <path>` — Path to `recipes_data.csv` on the local machine. The dataset must be downloaded from Kaggle by the user under the dataset's CC BY-NC-SA 4.0 terms; it is never committed to this repository.
 - `--dry-run` — Read and count rows but do not write to the database. Useful for validating a CSV and estimating a full ingest before committing to it.
-- `--max-rows N` — Cap the number of ingested rows (excluding skipped Recipes1M rows). Useful for smoke-testing.
+- `--max-rows N` — Cap the number of ingested rows (excluding skipped Recipes1M rows). Useful for smoke-testing. Pass 1 still reads every row; the cap counts recipes saved in pass 2, and rows pass 1 dropped never count.
+- `--no-dedup` — Skip the deduplication pass (MEP-075) and ingest every row. The summary omits the Deduplication block.
+- `--dedup-report <path>` — Write a CSV listing every dropped recipe. Fails with `--dedup-report requires a path argument` when no path follows, and cannot be combined with `--no-dedup`.
 
 ### Dataset acquisition
 
@@ -47,7 +49,7 @@ The tool automatically skips rows whose `source` column equals `Recipes1M`, per 
 - **Upserts canonical ingredients** from the NER column via `CanonicalIngredientRegistry`. Each unique NER token becomes a `CanonicalIngredient` row; raw ingredient strings link to the longest NER token they contain.
 - **Truncates over-length strings** at the EF-configured column caps before writing (recipe title, source URL, ingredient notes, unresolved-token sample columns). Over-length source URLs are dropped to null rather than truncated, since a truncated URL is worse than none.
 - **Applies `InstructionProseFilter`** to directions. Steps with first-person pronouns or >40 words after parenthetical stripping are dropped.
-- **Batches writes** in groups of 100 recipes (`IngestConstants.RecipeBatchSize`) with explicit `ChangeTracker.Clear()` between flushes so the working set stays bounded across the full 1.6M+ row run.
+- **Batches writes** in groups of 100 recipes (`IngestConstants.RecipeBatchSize`) with explicit `ChangeTracker.Clear()` between flushes so the EF working set stays bounded. Pass 1 separately holds one compact record per eligible row (interned ids, a 128-bit hash and a few flags) for the whole run.
 - **Backfills `RecipeReferenceCount`** at end-of-run via a single `UPDATE … FROM (SELECT … GROUP BY …)` statement so the denormalized autocomplete ranking column reflects the full ingested dataset without per-row overhead during the batch loop.
 
 ## Resetting and re-ingesting
@@ -122,13 +124,57 @@ ORDER BY ingredient_count DESC;
 windows, etc.) lands before the ingest begins. The ingest tool is only run **once** per clean
 database.
 
+## Deduplication (MEP-075)
+
+The ingest runs in two passes. Pass 1 reads every eligible row (Recipes1M and malformed rows are skipped as before) and writes nothing. Pass 2 is the ingest loop and skips every row pass 1 dropped. A row is identified by its ordinal among the rows `KaggleRowReader` yields, which both passes reproduce. Pass 1 holds one compact record per row (interned title key and ingredient names, a 128-bit repost hash, a few flags), not an entity graph. Pass 1 progress prints every 100,000 rows.
+
+Pass 1 has no side effects: no `CanonicalIngredient` rows, no queued unit tokens and no summary tallies for NER, prose filtering or resolution. Those stay pass 2 only, so they describe the recipes that were kept and the review queue sees each kept recipe once. `IngredientLineClassifier` decides each ingredient line for both passes, so "fully resolved" in pass 1 means exactly "no container line and no deferred unit" in pass 2.
+
+### Rules
+
+1. Keep the best row for each non-empty title key (`RecipeTitleKeyNormalizer`). Rows with a blank key are never title-grouped.
+2. Among the title-step survivors, rows with the same repost key keep only the best. The repost key is the 128-bit SHA-256 prefix of the row's ingredient lines, lowercased, whitespace collapsed and trimmed, sorted and joined with newlines. A row needs at least 3 non-empty lines to have one.
+
+Quality order inside a title group, best first:
+
+1. Fully resolved (no container or deferred-unit ingredient).
+2. Higher typicality score, only in groups of 5 or more rows.
+3. More instruction steps kept by `InstructionProseFilter`.
+4. Usable source URL (non-blank and within the column cap).
+5. Earlier CSV row.
+
+Inside a repost group the order is: fully resolved, larger title-key group (so the recipe survives under its most common name), more kept steps, usable URL, earlier row. It skips typicality, because scores from different title groups are not comparable.
+
+Rows with a blank title key are never grouped, in either step, so they are always kept.
+
+### Typicality
+
+Ingredient names are the row's NER tokens after `NerTokenNormalizer`, then `CanonicalNameNormalizer`, deduplicated, so "onions" and "chopped onion" are one name. Every row in the group votes, resolved or not. With `c_i` the rows in the group that contain name `i`, `N` the group size, `T` the sum of every row's name count and `S` the sum of `c_i` over the recipe's names `R`:
+
+`score(R) = S / (N * |R| + T - S)`
+
+This equals the MEP-075 share formula multiplied through by `N`. The score is kept as an integer fraction and compared by cross-multiplication, so equal ingredient sets tie exactly. A recipe with no names scores 0. The report prints 3 decimals, and leaves the column empty for groups under 5 and for reposts.
+
+### Report columns
+
+`--dedup-report` writes one RFC 4180 row per dropped recipe, ordered by the dropped row's position in the CSV: `Rule`, `TitleKey`, `GroupSize`, `KeptTitle`, `KeptSourceUrl`, `KeptTypicalityScore`, `DroppedTitle`, `DroppedSourceUrl`. `Rule` is `Title` or `Repost`. For `Repost` rows, `TitleKey` is the dropped row's title key and `GroupSize` is the repost group size. For `Title` rows, `KeptTitle` and `KeptSourceUrl` always name a row that is saved: when a title survivor itself loses the repost step, they follow it to the final survivor and `KeptTypicalityScore` is left empty. The file is UTF-8 with a byte order mark so Excel shows accented titles, and the path is checked before pass 1 starts (a bad path exits 1). Titles and links are held in memory only when the option is set.
+
+### Workflow
+
+1. Dry run with a report: `dotnet run --project src/MealsEnPlace.Tools.Ingest -- --csv <path> --dry-run --dedup-report dedup-report.csv`.
+2. Review the report and the three Deduplication counts in the summary (`Unique title keys`, `Dropped as duplicate title`, `Dropped as repost`).
+3. Delete the imported recipes (see "Resetting and re-ingesting"). The ingest does not check incoming rows against recipes already in the database.
+4. Run live: the same command without `--dry-run` and `--dedup-report`.
+
+Ingredient synonyms (shortening and margarine, cake flour and flour) still split the typicality vote. MEP-057 and MEP-058 address that.
+
 ## Recipe title key
 
-`RecipeTitleKeyNormalizer.Compute(title)` returns a grouping key for a recipe title (MEP-074). It lowercases, normalizes punctuation, drops a trailing `recipe`, strips leading filler words (`best`, `easy`, `grandma`, `old fashioned`) and unprotected possessives (`Nana's`), then singularizes the last token only. Protected possessives such as `devil's` and `shepherd's` stay. The key is never displayed and is not yet wired into the ingest loop; MEP-075 consumes it to drop duplicate recipes.
+`RecipeTitleKeyNormalizer.Compute(title)` returns a grouping key for a recipe title (MEP-074). It lowercases, normalizes punctuation, drops a trailing `recipe`, strips leading filler words (`best`, `easy`, `grandma`, `old fashioned`) and unprotected possessives (`Nana's`), then singularizes the last token only. Protected possessives such as `devil's` and `shepherd's` stay. The key is never displayed. The deduplication pass groups rows by it (see Deduplication).
 
 ## Performance
 
-A full live ingest of the 2.23M-row CSV (filtering out the 588k Recipes1M rows) produces ~1.64M recipes, ~14M recipe ingredients, and ~146k canonical ingredients in roughly 40 minutes against local Postgres 16 on a mid-range desktop. The dominant cost is `SaveChangesAsync` batching; CSV parsing and in-memory resolution are not the bottleneck.
+A full ingest reads the 2.23M-row CSV twice (filtering out the 588k Recipes1M rows, ~1.64M eligible rows). Pass 1 measures every eligible row and writes nothing. Pass 2 saves only the kept recipes, about 775k after deduplication, so it writes roughly half of what the pre-MEP-075 ingest did. A full dry run with `--dedup-report` (both passes, no database writes) takes about 8 minutes and keeps 775,401 recipes from 776,247 unique title keys. See the dry-run summary for exact counts. The live-ingest numbers below predate deduplication (~1.64M recipes, ~14M recipe ingredients, ~146k canonical ingredients in roughly 40 minutes against local Postgres 16). In pass 2 the dominant cost is `SaveChangesAsync` batching; CSV parsing and in-memory resolution are not the bottleneck.
 
 ## Connection string
 
@@ -145,5 +191,14 @@ The tool reads `ConnectionStrings:DefaultConnection` from `appsettings.json`, wi
 - `InMemoryUnitOfMeasureResolver.cs` — pre-loaded unit-of-measure / alias lookup with deferred-queue upsert on miss
 - `IngestUnitOfMeasureResolution.cs` — result DTO for the resolver
 - `RecipeTitleKeyNormalizer.cs` — recipe title grouping key for dedup (MEP-074)
+- `RecipeDeduplicationPass.cs` — pass 1 driver: streams rows, builds records, plans
+- `RecipeQualityRecord.cs` / `RecipeQualityRecordBuilder.cs` — compact per-row pass 1 measurement and its side-effect-free builder
+- `RecipeDeduplicationPlanner.cs` — pure grouping, typicality and survivor selection; `TypicalityScore` fraction
+- `IngredientLineClassifier.cs` — the per-line decision both passes share
+- `IngestRowRules.cs` — NER cleaning, retained-step count and usable-URL rule shared by both passes
+- `KeptRowSelector.cs` — pass 2 row filter and `--max-rows` cap
+- `DeduplicationReportWriter.cs` — `--dedup-report` CSV
+
+`CanonicalNameNormalizer` comes from `MealsEnPlace.Tools.Common`.
 
 `ContainerReferenceDetector` and `InstructionProseFilter` are reused from `MealsEnPlace.Api.Common` rather than duplicated here.

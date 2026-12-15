@@ -38,6 +38,22 @@
 //   When Parse is called
 //   Then the return value is null
 //
+// MEP-075
+//
+// Scenario: Deduplication is on by default
+//   Given args "--csv path.csv"
+//   Then Deduplicate is true and DeduplicationReportPath is null
+//
+// Scenario: --no-dedup turns deduplication off
+//
+// Scenario: --dedup-report takes a path
+//
+// Scenario: --dedup-report without a path is rejected
+//   Given args ending with "--dedup-report", or followed by another "--" flag
+//   Then ArgumentException "--dedup-report requires a path argument" is thrown
+//
+// Scenario: --dedup-report cannot be combined with --no-dedup
+//
 // Scenario: No --csv at all is an error
 //   Given empty args or args with only --dry-run
 //   When Parse is called
@@ -156,4 +172,44 @@ public class IngestOptionsTests
 
         act.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void Parse_NoDedupFlagAbsent_DeduplicatesByDefault()
+    {
+        var opts = IngestOptions.Parse(["--csv", "path.csv"]);
+
+        opts!.Deduplicate.Should().BeTrue();
+        opts.DeduplicationReportPath.Should().BeNull();
+    }
+
+    [Fact]
+    public void Parse_NoDedup_TurnsDeduplicationOff() =>
+        IngestOptions.Parse(["--csv", "path.csv", "--no-dedup"])!.Deduplicate.Should().BeFalse();
+
+    [Fact]
+    public void Parse_DedupReport_ReadsPath() =>
+        IngestOptions.Parse(["--csv", "path.csv", "--dry-run", "--dedup-report", "report.csv"])!
+            .DeduplicationReportPath.Should().Be("report.csv");
+
+    [Theory]
+    [InlineData("--csv", "path.csv", "--dedup-report")]
+    [InlineData("--csv", "path.csv", "--dedup-report", "--dry-run")]
+    public void Parse_DedupReportWithoutPath_Throws(params string[] args)
+    {
+        var act = () => IngestOptions.Parse(args);
+
+        act.Should().Throw<ArgumentException>().WithMessage("--dedup-report requires a path argument");
+    }
+
+    [Fact]
+    public void Parse_DedupReportWithNoDedup_Throws()
+    {
+        var act = () => IngestOptions.Parse(["--csv", "path.csv", "--no-dedup", "--dedup-report", "report.csv"]);
+
+        act.Should().Throw<ArgumentException>().WithMessage("*--no-dedup*");
+    }
+
+    [Fact]
+    public void UsageText_MentionsDeduplicationOptions() =>
+        IngestOptions.UsageText.Should().Contain("--no-dedup").And.Contain("--dedup-report");
 }

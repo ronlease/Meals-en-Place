@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MealsEnPlace.Api\MealsEnPlace.Api.csproj" />
+    <ProjectReference Include="..\MealsEnPlace.Tools.Common\MealsEnPlace.Tools.Common.csproj" />
   </ItemGroup>
 
   <ItemGroup>

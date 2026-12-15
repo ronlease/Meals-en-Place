@@ -20,8 +20,9 @@ namespace MealsEnPlace.Tools.Ingest;
 /// (<see cref="MeasureStringParseResult.IsCountFallbackEligible"/>: only when the
 /// parser confirms the leftover text is the ingredient noun or a size
 /// descriptor was skipped; a leading word such as "heaping" is tried as a unit
-/// candidate rather than assumed to be a count). When no step matches, writes (or upserts) an <see cref="UnresolvedUnitOfMeasureToken"/>
-/// row via the supplied DbContext instead of invoking Claude.
+/// candidate rather than assumed to be a count). When no step matches, <see cref="NormalizeOrDefer"/> writes (or upserts) an <see cref="UnresolvedUnitOfMeasureToken"/>
+/// row via the supplied DbContext instead of invoking Claude. <see cref="Classify"/> runs the same
+/// steps with no side effects, and <see cref="RecordDeferral"/> does the queueing (MEP-075).
 /// </para>
 /// <para>
 /// Instance is NOT thread-safe; ingest is single-threaded by design.
@@ -121,6 +122,31 @@ internal sealed class InMemoryUnitOfMeasureResolver
     /// </summary>
     public IngestUnitOfMeasureResolution NormalizeOrDefer(string measureString, string ingredientName)
     {
+        var resolution = Classify(measureString, ingredientName);
+        RecordDeferral(measureString, ingredientName, resolution);
+        return resolution;
+    }
+
+    /// <summary>
+    /// Queues the unit token of a deferred <paramref name="resolution"/> for review.
+    /// Does nothing for any other outcome or when the token is blank.
+    /// </summary>
+    public void RecordDeferral(string measureString, string ingredientName, IngestUnitOfMeasureResolution resolution)
+    {
+        if (resolution.WasDeferred && !string.IsNullOrWhiteSpace(resolution.DeferredUnitToken))
+        {
+            UpsertDeferredToken(resolution.DeferredUnitToken, measureString, ingredientName);
+        }
+    }
+
+    /// <summary>
+    /// Runs the deterministic resolution steps with no side effects: nothing is
+    /// queued and the DbContext is never touched. <see cref="NormalizeOrDefer"/>
+    /// is this plus <see cref="RecordDeferral"/>, so both ingest passes (MEP-075)
+    /// reach the same outcome for a line.
+    /// </summary>
+    public IngestUnitOfMeasureResolution Classify(string measureString, string ingredientName)
+    {
         var parsed = UnitOfMeasureTokenParser.ParseWithIngredientContext(measureString, ingredientName);
 
         // Step 0a: junk lines are neither units nor ingredients; never queued.
@@ -204,12 +230,7 @@ internal sealed class InMemoryUnitOfMeasureResolver
                 _eachUnitOfMeasure.UnitOfMeasureType);
         }
 
-        // Step 4: defer. Upsert the queue row.
-        if (!string.IsNullOrWhiteSpace(parsed.DeferralUnitToken))
-        {
-            UpsertDeferredToken(parsed.DeferralUnitToken, measureString, ingredientName);
-        }
-
+        // Step 4: defer. The caller queues the token via RecordDeferral.
         return IngestUnitOfMeasureResolution.Deferred(parsed.Quantity, parsed.DeferralUnitToken);
     }
 

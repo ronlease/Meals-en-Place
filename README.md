@@ -110,18 +110,26 @@ For a larger recipe library, this project ships an offline ingest tool that impo
 ### Run
 
 ```bash
-# Smoke test with 500 rows, no database writes
+# Smoke test with 500 rows, no database writes. --no-dedup skips the
+# deduplication pass, which reads the whole CSV even with --max-rows.
 dotnet run --project src/MealsEnPlace.Tools.Ingest --configuration Release -- \
   --csv src/MealsEnPlace.Tools.Ingest/data/recipes_data.csv \
   --dry-run \
-  --max-rows 500
+  --max-rows 500 \
+  --no-dedup
 
-# Full ingest (~2 hours against the local Postgres)
+# Full dry run that lists every dropped duplicate (~15 minutes)
+dotnet run --project src/MealsEnPlace.Tools.Ingest --configuration Release -- \
+  --csv src/MealsEnPlace.Tools.Ingest/data/recipes_data.csv \
+  --dry-run \
+  --dedup-report dedup-report.csv
+
+# Full ingest against the local Postgres
 dotnet run --project src/MealsEnPlace.Tools.Ingest --configuration Release -- \
   --csv src/MealsEnPlace.Tools.Ingest/data/recipes_data.csv
 ```
 
-Rows whose `source` column equals `Recipes1M` are skipped automatically per the [MEP-025 spike](docs/backlog/archive/MEP-025.md) decision to respect MIT's access restriction on the underlying Recipe1M+ subset. The remaining ~1.64M rows are imported.
+Rows whose `source` column equals `Recipes1M` are skipped automatically per the [MEP-025 spike](docs/backlog/archive/MEP-025.md) decision to respect MIT's access restriction on the underlying Recipe1M+ subset. The ingest then keeps one recipe per title key and drops reposts (MEP-075), so about 775k of the remaining ~1.64M rows are imported.
 
 See [src/MealsEnPlace.Tools.Ingest/README.md](src/MealsEnPlace.Tools.Ingest/README.md) for full tool documentation and [CITATION.cff](CITATION.cff) for dataset attribution.
 
