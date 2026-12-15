@@ -80,6 +80,7 @@ Read an item file only when working it.
 | [MEP-073](archive/MEP-073.md) | Chore: Refresh Dependencies and Drop the Stale undici Override | Done | Medium |
 | [MEP-074](archive/MEP-074.md) | Recipe Title Key Normalizer for Ingest Deduplication | Done | High |
 | [MEP-075](archive/MEP-075.md) | Drop Duplicate Recipes at Ingest | Done | High |
+| [MEP-076](items/MEP-076.md) | Recipe Title Key: Split Words at Punctuation and Fold Accents | Backlog | High |
 
 ## Slice review
 
