@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MealsEnPlace.Api\MealsEnPlace.Api.csproj" />
+    <ProjectReference Include="..\..\src\MealsEnPlace.Tools.Common\MealsEnPlace.Tools.Common.csproj" />
     <ProjectReference Include="..\..\src\MealsEnPlace.Tools.Dedup\MealsEnPlace.Tools.Dedup.csproj" />
     <ProjectReference Include="..\..\src\MealsEnPlace.Tools.Ingest\MealsEnPlace.Tools.Ingest.csproj" />
   </ItemGroup>

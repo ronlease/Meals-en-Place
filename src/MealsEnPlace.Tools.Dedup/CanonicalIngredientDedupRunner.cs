@@ -1,3 +1,4 @@
+using MealsEnPlace.Tools.Common;
 using MealsEnPlace.Api.Infrastructure.Data;
 using MealsEnPlace.Api.Models.Entities;
 using Microsoft.EntityFrameworkCore;

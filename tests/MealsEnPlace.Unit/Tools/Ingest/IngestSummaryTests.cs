@@ -420,4 +420,35 @@ public class IngestSummaryTests
 
         rendered.Should().Contain("Container rows, stated size:     0 of 0 (0.0%)");
     }
+
+    // MEP-075: the Deduplication block prints only when pass 1 ran.
+
+    [Fact]
+    public void Format_DeduplicationRan_PrintsThreeCounts()
+    {
+        var summary = new IngestSummary
+        {
+            DeduplicationRan = true,
+            DroppedAsDuplicateTitle = 1_234,
+            DroppedAsRepost = 56,
+            UniqueTitleKeys = 789_000
+        };
+
+        var rendered = summary.Format(new IngestOptions { CsvPath = "data.csv" }, new StreamCounters());
+
+        rendered.Should().Contain("Deduplication");
+        rendered.Should().MatchRegex(@"Unique title keys:\s+789,000");
+        rendered.Should().MatchRegex(@"Dropped as duplicate title:\s+1,234");
+        rendered.Should().MatchRegex(@"Dropped as repost:\s+56");
+    }
+
+    [Fact]
+    public void Format_DeduplicationSkipped_OmitsDuplicateCounts()
+    {
+        var rendered = new IngestSummary().Format(new IngestOptions { CsvPath = "data.csv" }, new StreamCounters());
+
+        rendered.Should().NotContain("Deduplication");
+        rendered.Should().NotContain("Dropped as");
+        rendered.Should().NotContain("Unique title keys");
+    }
 }

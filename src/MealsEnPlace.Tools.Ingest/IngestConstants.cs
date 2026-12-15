@@ -24,6 +24,11 @@ internal static class IngestConstants
     public const int ProgressLoggingIntervalRecipes = 1_000;
 
     /// <summary>
+    /// Rows read between stdout progress updates during the deduplication pass (MEP-075).
+    /// </summary>
+    public const int DeduplicationProgressIntervalRows = 100_000;
+
+    /// <summary>
     /// Initial capacity for the <c>CanonicalIngredient</c> dedup dictionary.
     /// Projected 5k-15k unique NER tokens across 1.64M recipes per MEP-025
     /// measurement. Pre-sizing avoids rehashing as ingest progresses.

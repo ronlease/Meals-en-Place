@@ -64,7 +64,6 @@ if (options.MaxRows is { } max)
 Console.WriteLine();
 
 var summary = new IngestSummary();
-var streamResult = KaggleRowReader.Stream(options.CsvPath);
 
 using var scope = serviceProvider.CreateScope();
 var dbContext = scope.ServiceProvider.GetRequiredService<MealsEnPlaceDbContext>();
@@ -76,40 +75,49 @@ dbContext.ChangeTracker.AutoDetectChangesEnabled = false;
 var unitOfMeasureResolver = await InMemoryUnitOfMeasureResolver.LoadAsync(dbContext);
 var canonicalRegistry = await CanonicalIngredientRegistry.LoadAsync(dbContext);
 
+// ── Pass 1: deduplication (MEP-075) ───────────────────────────────────────
+// Reads every eligible row, writes nothing, and decides which rows pass 2 keeps.
+bool[]? keptOrdinals = null;
+if (options.Deduplicate)
+{
+    Console.WriteLine("Pass 1: measuring rows for deduplication...");
+    var passResult = RecipeDeduplicationPass.Run(
+        KaggleRowReader.Stream(options.CsvPath).Rows,
+        unitOfMeasureResolver,
+        captureReportDetails: options.DedupReportPath is not null,
+        onProgress: rowCount => Console.Write($"\rPass 1: read {rowCount:N0} rows..."));
+    Console.WriteLine($"\rPass 1: read {passResult.RowCount:N0} rows. Dropping {passResult.Plan.Dropped.Count:N0}.");
+
+    keptOrdinals = passResult.Plan.Kept;
+    summary.DeduplicationRan = true;
+    summary.DroppedAsDuplicateTitle = passResult.Plan.DroppedAsDuplicateTitle;
+    summary.DroppedAsRepost = passResult.Plan.DroppedAsRepost;
+    summary.UniqueTitleKeys = passResult.Plan.UniqueTitleKeys;
+
+    if (options.DedupReportPath is { } reportPath)
+    {
+        DeduplicationReportWriter.Write(reportPath, passResult);
+        Console.WriteLine($"Deduplication report: {reportPath}");
+    }
+
+    Console.WriteLine("Pass 2: ingesting kept recipes...");
+}
+
+// Pass 2 re-streams the CSV; the selector skips rows pass 1 dropped and applies --max-rows.
+var streamResult = KaggleRowReader.Stream(options.CsvPath);
+var rowSelector = new KeptRowSelector(keptOrdinals, options.MaxRows);
+
 var lastProgressAt = 0;
 var batchRecipeCount = 0;
 
-foreach (var row in streamResult.Rows)
+foreach (var row in rowSelector.Select(streamResult.Rows))
 {
-    if (options.MaxRows is { } cap && summary.RecipesIngested >= cap)
-    {
-        // Cap reached -- stop iterating. The remaining eligible rows are
-        // left uncounted; the summary's "Rows read" reflects only the
-        // portion we actually consumed from the stream.
-        summary.StreamTerminatedByMaxRowsCap = true;
-        break;
-    }
-
     // ── Canonical ingredients from NER ────────────────────────────────────
     // Upsert a canonical row per unique NER token. Order matters for later
     // "longest match wins" linkage.
-    var cleanedNerTokens = new List<string>(row.Ner.Count);
-    foreach (var rawNerToken in row.Ner)
-    {
-        var normalizationResult = NerTokenNormalizer.Normalize(rawNerToken);
-        if (normalizationResult.IsRejected)
-        {
-            summary.NerTokensRejected++;
-            continue;
-        }
-
-        if (normalizationResult.NormalizedValue != rawNerToken)
-        {
-            summary.NerTokensNormalized++;
-        }
-
-        cleanedNerTokens.Add(normalizationResult.NormalizedValue!);
-    }
+    var cleanedNerTokens = IngestRowRules.CleanNerTokens(row.Ner, out var normalizedCount, out var rejectedCount);
+    summary.NerTokensNormalized += normalizedCount;
+    summary.NerTokensRejected += rejectedCount;
 
     foreach (var nerToken in cleanedNerTokens)
     {
@@ -134,7 +142,7 @@ foreach (var row in streamResult.Rows)
         Id = Guid.NewGuid(),
         Instructions = string.Join(IngestConstants.InstructionStepSeparator, retainedSteps),
         ServingCount = IngestConstants.DefaultServingCount,
-        SourceUrl = NullIfBlankOrOverLength(row.Link, IngestConstants.RecipeSourceUrlMaxLength),
+        SourceUrl = IngestRowRules.UsableSourceUrl(row.Link),
         Title = Truncate(row.Title, IngestConstants.RecipeTitleMaxLength)
     };
 
@@ -146,8 +154,8 @@ foreach (var row in streamResult.Rows)
     {
         summary.TotalIngredientsProcessed++;
 
-        var bestNer = CanonicalIngredientRegistry.PickBestNerMatch(rawIngredient, cleanedNerTokens);
-        if (bestNer is null)
+        var classification = IngredientLineClassifier.Classify(rawIngredient, cleanedNerTokens, unitOfMeasureResolver);
+        if (classification.Kind == IngredientLineKind.NoNerMatch)
         {
             summary.IngredientsWithoutNerMatch++;
             // No canonical linkage, no RecipeIngredient. The recipe still
@@ -156,13 +164,12 @@ foreach (var row in streamResult.Rows)
             continue;
         }
 
-        var canonicalId = canonicalRegistry.GetOrCreate(bestNer);
+        var canonicalId = canonicalRegistry.GetOrCreate(classification.BestNerToken!);
 
-        var container = ContainerReferenceDetector.Detect(rawIngredient);
-        if (container.IsContainerReference)
+        if (classification.Kind == IngredientLineKind.Container)
         {
             summary.ContainerFlaggedIngredients++;
-            recipeContainerKeywords.Add(container.DetectedKeyword!);
+            recipeContainerKeywords.Add(classification.Container!.DetectedKeyword!);
             recipeContainerStatedSizes.Add(ContainerStatedSizeDetector.Detect(rawIngredient).HasStatedSize);
             recipe.RecipeIngredients.Add(new RecipeIngredient
             {
@@ -177,15 +184,15 @@ foreach (var row in streamResult.Rows)
             continue;
         }
 
-        var resolution = unitOfMeasureResolver.NormalizeOrDefer(rawIngredient, bestNer);
-        if (resolution.IsJunkLine)
+        var resolution = classification.Resolution!;
+        if (classification.Kind == IngredientLineKind.Junk)
         {
             // MEP-067: junk lines ("None", "-", "to", "or") carry no ingredient; drop them.
             summary.JunkIngredientLinesDropped++;
             continue;
         }
 
-        if (resolution.IsToTaste)
+        if (classification.Kind == IngredientLineKind.ToTaste)
         {
             // MEP-067: to-taste seasoning is stored resolved with quantity 0 in "ea".
             summary.ToTasteIngredients++;
@@ -202,8 +209,10 @@ foreach (var row in streamResult.Rows)
             continue;
         }
 
-        if (resolution.WasDeferred)
+        if (classification.Kind == IngredientLineKind.Deferred)
         {
+            // Pass 2 only: queue the unit token so the review queue sees each kept recipe once.
+            unitOfMeasureResolver.RecordDeferral(rawIngredient, classification.BestNerToken!, resolution);
             summary.UnitOfMeasureDeferredToQueue++;
             recipeDeferredCount++;
             summary.RecordDeferredUnitToken(resolution.DeferredUnitToken);
@@ -286,6 +295,7 @@ if (!options.DryRun)
     summary.RecipeReferenceCountBackfilled = true;
 }
 
+summary.StreamTerminatedByMaxRowsCap = rowSelector.StoppedByCap;
 summary.CanonicalIngredientsCreated = canonicalRegistry.NewRowsCreated;
 summary.StopTimer();
 
@@ -303,13 +313,6 @@ return IngestConstants.ExitCodeSuccess;
 
 static string Truncate(string value, int maxLength) =>
     value.Length <= maxLength ? value : value[..maxLength];
-
-// A truncated URL is unusable — broken anchor, wrong host, etc. Prefer
-// dropping the link entirely to storing a corrupted one the user might click.
-static string? NullIfBlankOrOverLength(string value, int maxLength) =>
-    string.IsNullOrWhiteSpace(value) || value.Length > maxLength
-        ? null
-        : value;
 
 static async Task FlushBatchAsync(
     MealsEnPlaceDbContext dbContext,

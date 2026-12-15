@@ -118,9 +118,9 @@
 //   Then the method returns false without throwing
 
 using FluentAssertions;
-using MealsEnPlace.Tools.Dedup;
+using MealsEnPlace.Tools.Common;
 
-namespace MealsEnPlace.Unit.Tools.Dedup;
+namespace MealsEnPlace.Unit.Tools.Common;
 
 public class CanonicalNameNormalizerTests
 {
