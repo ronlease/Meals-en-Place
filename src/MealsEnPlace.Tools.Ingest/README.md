@@ -174,7 +174,7 @@ Ingredient synonyms (shortening and margarine, cake flour and flour) still split
 
 ## Performance
 
-A full ingest reads the 2.23M-row CSV twice (filtering out the 588k Recipes1M rows, ~1.64M eligible rows). Pass 1 measures every eligible row and writes nothing. Pass 2 saves only the kept recipes, about 775k after deduplication, so it writes roughly half of what the pre-MEP-075 ingest did. See the dry-run summary for exact counts and timing; the numbers below predate deduplication (~1.64M recipes, ~14M recipe ingredients, ~146k canonical ingredients in roughly 40 minutes against local Postgres 16). In pass 2 the dominant cost is `SaveChangesAsync` batching; CSV parsing and in-memory resolution are not the bottleneck.
+A full ingest reads the 2.23M-row CSV twice (filtering out the 588k Recipes1M rows, ~1.64M eligible rows). Pass 1 measures every eligible row and writes nothing. Pass 2 saves only the kept recipes, about 775k after deduplication, so it writes roughly half of what the pre-MEP-075 ingest did. A full dry run with `--dedup-report` (both passes, no database writes) takes about 8 minutes and keeps 775,401 recipes from 776,247 unique title keys. See the dry-run summary for exact counts. The live-ingest numbers below predate deduplication (~1.64M recipes, ~14M recipe ingredients, ~146k canonical ingredients in roughly 40 minutes against local Postgres 16). In pass 2 the dominant cost is `SaveChangesAsync` batching; CSV parsing and in-memory resolution are not the bottleneck.
 
 ## Connection string
 
